@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#103da5">
+<title>PointPilot · Reward flights</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header><div class="wrap top">
+  <a href="#flights" class="logo"><img src="mark.svg" alt="" width="36" height="36">Point<span>Pilot</span></a>
+  <nav aria-label="Main">
+    <a href="#flights" data-icon="plane">Flights</a>
+    <a href="#value" data-icon="trend">Best value</a>
+    <a href="#alerts" data-icon="bell">Alerts<span id="indicator"></span></a>
+    <a href="#saved" data-icon="bookmark">Saved</a>
+  </nav>
+  <div class="actions">
+    <button type="button" data-act="refresh" data-icon="refresh" aria-label="Refresh sources" title="Refresh sources" class="bare"></button>
+    <button type="button" data-act="wallet" data-icon="wallet" class="outline">My points</button>
+  </div>
+</div></header>
+<main class="wrap">
+<section id="hero">
+  <div class="sky">
+    <button class="status" type="button" data-act="sources" id="status">Checking availability…</button>
+    <h1 id="title">Explore reward flights</h1>
+    <p id="caption">Search by destination or browse all available routes.</p>
+  </div>
+  <div id="bar">
+    <label class="place" data-icon="up"><span>From<input type="search" id="origin" list="cities" placeholder="Anywhere" autocomplete="off" maxlength="60"></span></label>
+    <button type="button" class="swap" data-icon="swap" data-act="swap" title="Swap cities" aria-label="Swap cities"></button>
+    <label class="place" data-icon="down"><span>To<input type="search" id="destination" list="cities" placeholder="Anywhere" autocomplete="off" maxlength="60"></span></label>
+    <button type="button" class="field" data-icon="date" data-act="dates"><span>Travel dates<b id="dates">Any dates</b></span></button>
+    <label class="field" data-icon="seat"><span>Cabin<select id="cabin">
+      <option value="">All cabins</option><option>Economy</option><option>Premium Economy</option><option>Business</option><option>First</option>
+    </select></span></label>
+    <button type="button" class="primary" data-icon="sliders" data-act="filters">Filters<span id="filterCount"></span></button>
+  </div>
+  <datalist id="cities"></datalist>
+</section>
+<div id="banner"></div>
+<div id="tools"></div>
+<div id="results" aria-live="polite"><div class="empty">Loading award calendars…</div></div>
+<footer><span>Contains data from <a href="https://github.com/intUnderflow/rewardflights" target="_blank" rel="noopener">RewardFlights</a> under <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>. Check availability and price with the programme before transferring.</span>
+<button type="button" data-act="sources" class="text">Data sources</button></footer>
+</main>
+<dialog id="dialog" aria-labelledby="modalTitle"></dialog>
+<div role="status" id="toast"></div>
+</body>
+</html>

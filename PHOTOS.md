@@ -1,0 +1,26 @@
+# Destination photographs
+
+These photographs are from [Unsplash](https://unsplash.com/license). Each link identifies the original photograph and its creator.
+
+- [AMS](https://unsplash.com/photos/a-canal-with-boats-and-buildings-M_H60yf6kMw)
+- [ATH](https://unsplash.com/photos/a-view-of-the-acrobatic-ruins-of-the-acrobatic-city-gML9sj1Jvd4)
+- [BCN](https://unsplash.com/photos/aerial-view-of-city-buildings-during-daytime-2Ct1o0oxiO0)
+- [BER](https://unsplash.com/photos/white-concrete-building-under-blue-sky-during-daytime-MYm09d4GL20)
+- [BKK](https://unsplash.com/photos/sunset-silhouettes-buddhist-temples-in-thailand-bhMTpo4lUIo)
+- [CPT](https://unsplash.com/photos/brown-mountain-beside-body-of-water-during-daytime-CSL4cuE4xLA)
+- [DXB](https://unsplash.com/photos/a-view-of-a-city-skyline-at-sunset-3oYZAXCYhZs)
+- [HKG](https://unsplash.com/photos/lighted-city-skyline-across-bay-fxL_25o92ZA)
+- [LAX](https://unsplash.com/photos/silhouette-of-palm-trees-during-sunset-rnEcVnOWbi4)
+- [LIS](https://unsplash.com/photos/a-view-of-a-city-from-a-hill-7SNsq7MpbzA)
+- [LON](https://unsplash.com/photos/westminster-bridge-with-big-ben-and-parliament-buildings-sOBQJfjF87Y)
+- [MAD](https://unsplash.com/photos/cars-parked-on-side-of-the-road-near-brown-concrete-building-during-daytime-IzYRPhdu3xc)
+- [NYC](https://unsplash.com/photos/a-view-of-a-city-skyline-at-sunset-XS2HgqM7VmU)
+- [PAR](https://unsplash.com/photos/eiffel-tower-paris-GBJ7uFCqsh4)
+- [PRG](https://unsplash.com/es/fotos/una-vista-aerea-de-una-ciudad-con-tejados-rojos-c-uDj8ONamE)
+- [ROM](https://unsplash.com/photos/brown-concrete-building-under-blue-sky-during-daytime-to5_PMe31a4)
+- [SFO](https://unsplash.com/photos/the-golden-gate-bridge-in-san-francisco-california--d7fg52XgMU)
+- [SIN](https://unsplash.com/photos/marina-bay-sands-singapore-R9wrD6av5wI)
+- [SYD](https://unsplash.com/photos/sydney-opera-house-woioxeQKQH4)
+- [TYO](https://unsplash.com/photos/g_fAndUiSMg)
+- [WAS](https://unsplash.com/photos/a-view-of-the-capitol-building-from-across-the-lawn-dN28u8yMR4Y)
+- [YTO](https://unsplash.com/photos/city-skyline-under-blue-sky-during-daytime-iO7xs7E6sf0)

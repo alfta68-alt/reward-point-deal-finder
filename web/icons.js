@@ -1,0 +1,22 @@
+const paths={
+ plane:'M21 16v-2l-8-5V4a1.5 1.5 0 0 0-3 0v5l-8 5v2l8-2v4l-2 2v1l3.5-1 3.5 1v-1l-2-2v-4z',
+ trend:'M3 17l7-7 4 4 7-8M15 6h6v6',
+ bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 20q2 3 4 0',
+ bookmark:'M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5-7 5z',
+ wallet:'M20 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6m18 6h-4a2 2 0 0 0 0 4h4',
+ refresh:'M21 4v6h-6M3 20v-6h6M21 10A9 9 0 0 0 4 8m-1 6a9 9 0 0 0 17 2',
+ up:'M2 21h20M4 14l-2-4 2-1 4 2 4-2-5-6 2-1 8 5 3-1q3-1 2 2L6 16z',
+ down:'M2 21h20M3 11V5h2l2 5 4 1-1-8 2 1 4 9 5 1q2 1 1 3L5 13z',
+ swap:'M3 8h17l-4-4m5 12H4l4 4',
+ date:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1',
+ seat:'M6 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4M3 9l3 9h10M7 9a1.6 1.6 0 0 1 3-1l2 5h6l3 6-2 1-3-4H9zM12 18v3',
+ sliders:'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+ arrow:'M3 12h17m-6-6 6 6-6 6',right:'M9 6l6 6-6 6',left:'M15 6l-6 6 6 6',close:'M6 6l12 12M6 18 18 6',
+ grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ list:'M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12',
+ plus:'M12 5v14M5 12h14',check:'m4 13 5 5L20 6', info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5m0-9v.5',
+ sort:'M7 20V4L3 8m14-4v16l4-4',
+ link:'M13 4h7v7M20 4 9 15M10 5H5a1 1 0 0 0-1 1v13q0 1 1 1h13q1 0 1-1v-5',
+ hotel:'M3 21h18M5 21V3h14v18M9 7h1m4 0h1m-6 4h1m4 0h1m-5 10v-5h4v5',
+}
+export const icon = (id,size=18)=>`<svg class="ico icon-${id}" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`

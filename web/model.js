@@ -1,0 +1,164 @@
+import {CABINS, byId, partners, references, chart, FARES, fareDate} from './catalog.js'
+
+export const day = 86400000
+export const asDate = ms => new Date(ms).toISOString().slice(0,10)
+export const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London'}).format(new Date())
+export const norm = text => String(text??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
+export const age = date => (Date.parse(today()) - Date.parse(date?.slice(0,10))) / day
+export const keyFor = row => [row.origin,row.destination,row.program,row.provider].join('|')
+function matcher(query, places) {
+  const q = norm(query)
+  if (!q) return () => true
+  const exact = q.length === 3 && (places[q.toUpperCase()] || Object.values(places).some(x=>x.search?.includes(q.toUpperCase())))
+  const matching = new Set(Object.entries(places).filter(([code,p])=>{
+    const aliases = [code,...(p.search || [])]
+    if (exact) return aliases.some(x=>norm(x)===q)
+    return [...aliases,p.name,p.country].some(x=>norm(x).includes(q))
+  }).map(([code])=>code))
+  return code=>matching.has(code)
+}
+
+export function loadInventory(input) {
+  const {calendar, rates, seats, rooms} = input.feeds
+  const cal = calendar?.value
+  const places = {...cal?.places}
+  const routes = new Map(), hotels = []
+  const start = today()
+  if (cal) {
+    const epoch = Date.parse(cal.epoch)
+    const first = Math.max(0, (Date.parse(start)-epoch)/day)
+    const dates = Array.from({length:cal.days}, (_,i)=>asDate(epoch+i*day))
+    for (const [pair,route] of Object.entries(cal.routes)) {
+      const [origin,destination] = pair.split('-')
+      for (const [program,digits] of Object.entries(route.a)) {
+        const airline = cal.airlines[program]
+        if (!airline || (airline.width || 1)!==1) continue
+        const masks = Object.entries(airline.cabins)
+        const options = []
+        for (let i=first; i<digits.length; ++i) {
+          const v = parseInt(digits[i],16)
+          if (!v) continue
+          for (const [bit,cabin] of masks) {
+            if (!(v & bit)) continue
+            const band = program==='BA' && origin==='LON' && chart[destination]?.[CABINS.indexOf(cabin)]
+            options.push({date:dates[i],cabin,points:band?.[0],peak:band?.[1],fees:band?.[2],guide:!!band})
+          }
+        }
+        const item = {origin,destination,program,name:airline.name,provider:'RewardFlights',options}
+        if (options.length) routes.set(keyFor(item),item)
+      }
+    }
+  }
+  // Link airport-level listings to metro names while retaining their actual airport codes.
+  const aliases = {}
+  for (const [metro,p] of Object.entries(places)) {
+    for (const code of p.search||[]) if (/^[A-Z]{3}$/.test(code)) aliases[code]={...p,search:[metro],metro}
+  }
+  const published=['virgin','tap'].flatMap(k=>{
+    const feed=input.feeds[k]
+    return feed && Date.now()/1000-feed.fetched<=172800 ? feed.value : []
+  })
+  const rows = [...published,...(seats?.value.rows||[]),...(rooms?.value.rows||[]),...(input.imports||[])]
+  const cities={LHR:'London',MAN:'Manchester',GLA:'Glasgow',EDI:'Edinburgh',FNC:'Funchal',LIS:'Lisbon'}
+  for(const r of published) cities[r.destination]=r.city
+  for (const row of rows) {
+    if (row.date<start) continue
+    const fx = row.currency==='GBP' ? 1 : rates?.value.rates[row.currency]
+    const priced = {...row, cash:fx && row.cash!=null ? row.cash/fx : null, fees:fx && row.fees!=null ? row.fees/fx : null}
+    const quote = row.returnDate && input.cash?.[[row.program,row.origin,row.destination,row.date,row.returnDate,row.cabin].join('|')]
+    if(quote){
+      priced.cash=quote.price
+      priced.benchmark=null
+      priced.fareTime=quote.time
+    }
+    if (row.kind==='hotel') {
+      hotels.push(priced)
+      continue
+    }
+    for (const c of [row.origin,row.destination]) places[c] ||= aliases[c] || {name:cities[c]||c}
+    const key = keyFor(row)
+    if (!routes.has(key)) routes.set(key,{...row,options:[]})
+    routes.get(key).options.push(priced)
+  }
+  return {routes:[...routes].map(([id,r])=>({...r,id})), hotels, places}
+}
+
+export function filterRoutes(inventory,filters) {
+  const {origin,destination,from,until,cabin,program,limit,wallet,trip} = filters
+  const {places} = inventory
+  const departs=matcher(origin,places), arrives=matcher(destination,places)
+  const result=[]
+  for (const r of inventory.routes) {
+    if (!departs(r.origin) || !arrives(r.destination) || (program && program!==r.program)) continue
+    const p=byId[r.program]
+    if (wallet==='avios' && !p?.avios || wallet==='amex' && !p?.direct && !p?.avios) continue
+    const options=r.options.filter(o=>(!from || o.date>=from) && (!until || o.date<=until) &&
+      (!trip || (trip==='return')===!!o.returnDate) &&
+      (!cabin || o.cabin===cabin) && (!limit || o.points && o.points<=+limit))
+    if (!options.length) continue
+    const days=[...new Set(options.map(o=>o.date))].sort()
+    const cheapest=options.reduce((best,o)=>!best || o.points && (!best.points || o.points<best.points) ? o : best,null)
+    result.push({...r,options,days,cheapest,cabins:[...new Set(options.map(o=>o.cabin))].sort((a,b)=>CABINS.indexOf(a)-CABINS.indexOf(b))})
+  }
+  return result
+}
+
+export function activeBonuses(feed) {
+  if (!feed || Date.now()/1000-feed.fetched>86400) return []
+  const now=today()
+  return feed.value.filter(b=>(!b.start || b.start<=now) && b.end>=now)
+}
+
+export function conversions(wallet, amount, bonuses, values) {
+  return partners.filter(p=>wallet==='amex' ? p.direct : (p.avios && p.id!=='BA') || p.id==='nectar').map(partner=>{
+    const p={...partner}
+    if (wallet==='avios') {
+      p.speed=p.id==='nectar' ? 'Check Nectar' : 'Linked accounts'
+      p.min=p.step=p.id==='nectar'?400:1
+    }
+    const bonus=bonuses.filter(b=>b.wallet===wallet && new RegExp(p.alias,'i').test(b.to))
+      .sort((a,b)=>b.percent-a.percent)[0]
+    const rate=p.to*(100+(bonus?.percent||0))/(100*p.from)
+    const spend=amount<p.min ? 0 : Math.floor(amount/p.step)*p.step
+    const receive=Math.floor(spend*rate+1e-8)
+    const worth=values[p.id]??p.worth
+    const value=spend?worth*receive/spend:0
+    return {...p,spend,receive,bonus,worth,value,rate}
+  }).sort((a,b)=>b.value-a.value || (b.bonus?.percent||0)-(a.bonus?.percent||0) || b.receive*b.worth-a.receive*a.worth)
+}
+
+export function amexCost(id,points,conversions) {
+  const eligible = conversions.filter(c=>c.id===id || byId[id]?.avios && c.avios)
+  if (!eligible.length || !points) return null
+  return Math.min(...eligible.map(c=>Math.max(c.min, Math.ceil(points/c.rate/c.step-1e-9)*c.step)))
+}
+
+export function offers(inventory,quotes) {
+  const result = []
+  const flights=inventory.routes.flatMap(r=>r.options.filter(o=>o.cash>0 || o.benchmark>0))
+  for (const o of [...quotes,...flights,...inventory.hotels]) {
+    const cash=o.cash||o.benchmark
+    if (o.date<today() || !(o.points>0 && cash>0) || age(o.checked)>7 || !o.checked) continue
+    // Incomplete flight quotes are excluded. Hotel cash comparisons are gross.
+    if (o.fees==null && o.kind!=='hotel') continue
+    result.push({...o, cash, guide:!!o.benchmark, gross:o.fees==null, value:100*(cash-(o.fees??0))/o.points})
+  }
+  const ba=inventory.routes.filter(r=>r.program==='BA' && r.provider==='RewardFlights')
+  for (const [cabin,fares] of Object.entries(references)) {
+    for (const [destination,cash] of Object.entries(fares)) {
+      const out=ba.find(r=>r.origin==='LON' && r.destination===destination)
+      const back=ba.find(r=>r.destination==='LON' && r.origin===destination)
+      if (!out || !back) continue
+      const inbound=new Set(back.options.filter(o=>o.cabin===cabin).map(o=>o.date))
+      const dates=out.options.filter(o=>o.cabin===cabin && inbound.has(asDate(Date.parse(o.date)+7*day)))
+      if (!dates.length) continue
+      const o=dates[0], points=o.points*2, fees=o.fees*2
+      if (!points || !fees) continue
+      result.push({kind:'flight',guide:true,program:'BA',name:'British Airways',origin:'LON',destination,
+        date:o.date,returnDate:asDate(Date.parse(o.date)+7*day),cabin,cash,fees,points,peak:2*o.peak,
+        value:100*(cash-fees)/(2*o.peak),upper:100*(cash-fees)/points,
+        checked:fareDate,provider:'BA fare guide',url:FARES,routeId:out.id})
+    }
+  }
+  return result.sort((a,b)=>b.value-a.value)
+}

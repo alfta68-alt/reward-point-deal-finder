@@ -1,0 +1,68 @@
+"""Start the private PointPilot web app on Windows with py app.py."""
+import argparse
+import gzip
+import json
+import mimetypes
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+from feeds import Feeds, ROOT
+
+WEB = ROOT / "web"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, content, mime, status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Cache-Control", "no-store" if mime == "application/json" else "no-cache")
+        if len(content) > 1024 and "gzip" in self.headers.get("Accept-Encoding", "") and not mime.startswith("image/"):
+            content = gzip.compress(content, compresslevel=3)
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def do_GET(self):
+        port = self.server.server_port
+        if self.headers.get("Host") not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+            return self.send_error(403)
+        path = urlsplit(self.path).path
+        if path == "/api/data":
+            state = self.server.feeds.snapshot(self.headers.get("X-Refresh") == "yes")
+            return self.reply(json.dumps(state, separators=(",", ":")).encode(), "application/json")
+        target = (WEB / (path[1:] or "index.html")).resolve()
+        if not target.is_relative_to(WEB) or not target.is_file():
+            return self.send_error(404)
+        mime = {".js": "text/javascript", ".svg": "image/svg+xml"}.get(target.suffix) or mimetypes.guess_type(target.name)[0]
+        self.reply(target.read_bytes(), mime or "application/octet-stream")
+
+
+def main():
+    args = argparse.ArgumentParser(description="PointPilot local reward explorer")
+    args.add_argument("--port", type=int, default=8765)
+    args.add_argument("--no-browser", action="store_true")
+    args.add_argument("--offline", action="store_true", help="Use only cached availability and local CSV")
+    options = args.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1", options.port), Handler) as server:
+        server.feeds = Feeds(options.offline)
+        server.feeds.snapshot()
+        url = f"http://127.0.0.1:{server.server_port}/"
+        print(f"PointPilot is running at {url}  (Ctrl+C to stop)", flush=True)
+        if not options.no_browser:
+            threading.Timer(.4, webbrowser.open, args=(url,)).start()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.feeds.pool.shutdown(cancel_futures=True)
+
+
+if __name__ == "__main__":
+    main()
