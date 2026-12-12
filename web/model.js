@@ -93,16 +93,62 @@ export function loadInventory(input, searches={}) {
   return {routes:[...routes].map(([id,r])=>({...r,id})), hotels, places, cashFares}
 }
 
+function combineLegs(out,back,provider) {
+  const second=out.guide && provider==='RewardFlights' && !back.points ? out : back
+  const points=out.points && second.points ? out.points+second.points : null
+  return {...out, returnDate:back.date, combined:true, guide:!!(out.guide||back.guide), points,
+    peak:points && (out.peak || second.peak) ? (out.peak||out.points)+(second.peak||second.points) : null,
+    fees:out.fees!=null && second.fees!=null ? out.fees+second.fees : null,
+    cash:out.cash && back.cash ? out.cash+back.cash : null,
+    seats:out.seats && back.seats ? Math.min(out.seats,back.seats) : null,
+    operator:[out.operator,back.operator].filter(Boolean).join(' / '),
+    checked:[out.checked,back.checked].filter(Boolean).sort()[0],
+    backUrl:back.url}
+}
+
+// Index the return leg once per search. Match original codes, provider, programme
+// and cabin before calculating the price or applying the user's points budget.
+export function optionsForDates(routes,departures,returnDate) {
+  if(!departures?.length) return r=>r.options
+  const wanted=new Set(departures)
+  const inbound=new Map()
+  const key=(from,to,r,cabin)=>JSON.stringify([from,to,r.program,r.provider,cabin])
+  if(returnDate){
+    for(const r of routes){
+      for(const o of r.options){
+        if(o.date!==returnDate || o.returnDate)continue
+        const id=key(r.destination,r.origin,r,o.cabin)
+        if(!inbound.has(id))inbound.set(id,[])
+        inbound.get(id).push(o)
+      }
+    }
+  }
+  return r=>{
+    const options=[]
+    for(const o of r.options){
+      if(!wanted.has(o.date) || (returnDate && o.date>=returnDate))continue
+      if(!returnDate || o.returnDate===returnDate)options.push(o)
+      else if(!o.returnDate){
+        for(const back of inbound.get(key(r.origin,r.destination,r,o.cabin))||[]){
+          options.push(combineLegs(o,back,r.provider))
+        }
+      }
+    }
+    return options
+  }
+}
+
 export function filterRoutes(inventory,filters,plan=null) {
   const {origin,destination,from,until,cabin,program,limit,wallet,trip} = filters
   const {places} = inventory
   const departs=matcher(origin,places), arrives=matcher(destination,places)
+  const onDates=optionsForDates(inventory.routes,filters.departures,filters.returnDate)
   const result=[]
   for (const r of inventory.routes) {
     if (!departs(r.origin) || !arrives(r.destination) || (program && program!==r.program)) continue
     const p=byId[r.program]
     if (wallet==='avios' && !p?.avios || wallet==='amex' && !p?.direct && !p?.avios) continue
-    const options=r.options.filter(o=>(!from || o.date>=from) && (!until || o.date<=until) &&
+    const options=onDates(r).filter(o=>(!from || o.date>=from) && (!until || o.date<=until) &&
       (!trip || (trip==='return')===!!o.returnDate) &&
       (!cabin || o.cabin===cabin) &&
       (!limit || (filters.exact ? !o.guide && o.points===+limit : o.points && o.points<=+limit)) &&

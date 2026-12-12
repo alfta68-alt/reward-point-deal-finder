@@ -39,7 +39,17 @@ const pictureCode=r=>inventory.places[r.destination]?.metro||r.destination
 const stored=id=>saved.bookmarks.includes(id)
 const routeName=r=>city(r.origin)+' → '+city(r.destination)
 const todayISO=()=>today()
-const watchName=f=>[f.origin||'Anywhere','→',f.destination||'Anywhere',f.cabin,f.program&&name(f.program),f.from&&'from '+when(f.from,true),f.until&&'until '+when(f.until,true),f.limit&&(f.exact?'= ':'≤ ')+num(f.limit)+' pts',f.wallet,f.trip,f.budget&&'· My points budget'].filter(Boolean).join(' ')
+function dateLabel(f,full=false){
+  if(f.departures?.length){
+    const days=full || f.departures.length===1 ? f.departures.map(d=>when(d,full)).join(', ') : f.departures.length+' dates'
+    return days+(f.returnDate?(full?' · return ':' ↩ ')+when(f.returnDate,full):'')
+  }
+  if(f.from && f.until)return when(f.from,full)+' – '+when(f.until,full)
+  if(f.from)return 'From '+when(f.from,full)
+  if(f.until)return 'Until '+when(f.until,full)
+  return full?'':'Any dates'
+}
+const watchName=f=>[f.origin||'Anywhere','→',f.destination||'Anywhere',f.cabin,f.program&&name(f.program),dateLabel(f,true),f.limit&&(f.exact?'= ':'≤ ')+num(f.limit)+' pts',f.wallet,f.trip,f.budget&&'· My points budget'].filter(Boolean).join(' ')
 const rates=()=>conversions('amex',10000,bonus,saved.values)
 let plan=makePlanner(saved,rates())
 const modes=[['mix','Mix · Avios first'],['amexFirst','Mix · Amex first'],['both','Require Amex + Avios'],['amexOnly','Amex only'],['aviosOnly','Avios only']]
@@ -350,7 +360,8 @@ function renderFlights(){
   const active=Object.values(f).some(Boolean)
   const extra=['program','limit','wallet','trip'].filter(k=>f[k]).length
   $('filterCount').textContent=extra||''
-  $('dates').textContent=filters.from&&filters.until?when(filters.from)+' – '+when(filters.until):filters.from?'From '+when(filters.from):filters.until?'Until '+when(filters.until):'Any dates'
+  $('dates').textContent=dateLabel(filters)
+  $('dates').closest('button').title=dateLabel(filters,true)
   const unavailable=isSaved?saved.bookmarks.filter(id=>!visible.some(r=>r.id===id)):[]
   $('tools').innerHTML=`<div class="toolbar">
     <div class="heading"><h2>${isSaved?'Saved routes':'Available routes'}</h2><span class="count">${num(n)}</span>
@@ -378,16 +389,19 @@ function photo(r){
 }
 function cost(r,o){
   if (!o.points) return 'Check programme'
-  return `<small>${o.guide?'Guide from':o.returnDate?'Return from':'From'} </small><strong>${num(o.points)}</strong> ${units(r.program)}${o.fees!=null?' <small>+ '+gbp(o.fees)+'</small>':''}`
+  return `<small>${o.guide?(o.returnDate?'Return guide from':'Guide from'):o.returnDate?'Return from':'From'} </small><strong>${num(o.points)}</strong> ${units(r.program)}${o.fees!=null?' <small>+ '+gbp(o.fees)+'</small>':''}`
 }
 function card(r){
+  const specific=tab==='flights' && filters.departures?.length
+  const dates=specific?r.days.slice(0,2).map(d=>when(d)).join(', ')+(r.days.length>2?'…':''):
+    when(r.days[0])+(r.days.length>1?' – '+when(r.days.at(-1)):'')
   return `<article class="card">
     ${photo(r)}
     <div class="body">
       <div class="line"><h3>${esc(city(r.destination))}</h3><span class="quiet">${esc(country(r.destination))}</span></div>
       <div class="origin">From ${esc(city(r.origin))} <span>·</span> ${esc(r.name)}</div>
       <div class="chips">${r.cabins.map(c=>`<span class="chip c${CABINS.indexOf(c)}">${esc(c)}</span>`).join('')}</div>
-      <div class="availability">${icon('date',16)} ${when(r.days[0])}${r.days.length>1?' – '+when(r.days.at(-1)):''}<i></i>${num(r.days.length)} date${r.days.length===1?'':'s'}</div>
+      <div class="availability">${icon('date',16)} ${dates}<i></i>${specific&&filters.returnDate?'Back '+when(filters.returnDate):num(r.days.length)+' date'+(r.days.length===1?'':'s')}</div>
       ${funding(r.program,r.cheapest,true)}
     </div>
     <div class="cost"><span>${cost(r,r.cheapest)}</span>
@@ -467,22 +481,25 @@ function detail(r,preferred){
     <div class="modalActions">${button('routeWatch','Track route','bell')} ${link(r.url||byId[r.program]?.url||'https://seats.aero/','Check programme')}</div>`)
   calendar()
 }
+function monthDates(m){
+  const first=Date.parse(m+'-01')
+  return Array.from({length:31},(_,i)=>asDate(first+day*i)).filter(d=>d.startsWith(m))
+}
+function monthGrid(dates,renderDay){
+  const offset=(new Date(dates[0]).getUTCDay()+6)%7
+  return ['Mo','Tu','We','Th','Fr','Sa','Su'].map(d=>'<span>'+d+'</span>').join('')+
+    '<span></span>'.repeat(offset)+dates.map(renderDay).join('')
+}
 function calendar(){
   const r=modalRoute
   const months=[...new Set(r.days.map(d=>d.slice(0,7)))]
-  const first=Date.parse(month+'-01')
-  const start=(new Date(first).getUTCDay()+6)%7
-  let days='<span></span>'.repeat(start)
-  for(let i=0;i<31;++i){
-    const d=asDate(first+day*i)
-    if(!d.startsWith(month)) break
-    days+=`<button type="button" data-act="day" data-id="${d}" ${!r.days.includes(d)?'disabled':''} aria-label="${when(d,true)}" aria-pressed="${selectedDate===d}">${i+1}</button>`
-  }
+  const days=monthGrid(monthDates(month),(d,i)=>
+    `<button type="button" data-act="day" data-id="${d}" ${!r.days.includes(d)?'disabled':''} aria-label="${when(d,true)}" aria-pressed="${selectedDate===d}">${i+1}</button>`)
   $('calendar').innerHTML=`<div class="month">
     <button type="button" data-act="prev" aria-label="Previous month" ${month===months[0]?'disabled':''}>${icon('left')}</button>
     <select aria-label="Travel month" id="month">${months.map(m=>opt(m,new Date(m+'-01').toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}),month)).join('')}</select>
     <button type="button" data-act="next" aria-label="Next month" ${month===months.at(-1)?'disabled':''}>${icon('right')}</button></div>
-    <div class="days">${['Mo','Tu','We','Th','Fr','Sa','Su'].map(d=>'<span>'+d+'</span>').join('')}${days}</div>`
+    <div class="days">${days}</div>`
   const opts=r.options.filter(o=>o.date===selectedDate)
   const hasGuide=opts.some(o=>o.guide)
   const amex=rates()
@@ -492,13 +509,13 @@ function calendar(){
       const canPay=plan(r.program,o.points)
       return `<div class="dayrow">
       <div><b>${esc(o.cabin)}</b>
-      ${o.returnDate?'<p>Returning '+when(o.returnDate,true)+'</p>':''}
+      ${o.returnDate?'<p>Returning '+when(o.returnDate,true)+(o.combined?' · Two singles':'')+'</p>':''}
       <p>${o.points?num(o.points)+(o.peak?'–'+num(o.peak):'')+' '+units(r.program)+(o.fees!=null?' + '+gbp(o.fees):' · fees unknown'):'Price unavailable'}${o.guide?' · guide':''}</p>
       ${o.operator||o.seats||o.checked?`<p>${esc([o.operator,o.seats?o.seats+' seats':'',o.checked?'Checked '+when(o.checked,true):''].filter(Boolean).join(' · '))}</p>`:''}
       ${funding(r.program,o)||(need?`<p>${o.guide?'From ':''}${num(need)} Amex pts${canPay?' · Within budget at this price':''}</p>`:'')}
       </div><div class="dayactions">${button('trip','Compare flights','swap','text',i)}${button('price','Add quote','plus','text',i)}</div></div>`
     }).join('')}
-    ${hasGuide?`<p>${link(CHART,'Peak and off-peak estimates')} · Verify the actual award price before comparing.</p>`:''}`
+    ${hasGuide?`<p>${link(CHART,'Peak and off-peak estimates')} · ${opts.some(o=>o.combined&&o.guide)?'Returns double the London one-way guide. ':''}Verify the actual award price before comparing.</p>`:''}`
 }
 function changeMonth(value) {
   month=value
@@ -572,11 +589,98 @@ function showFilters(){
     <label class="wide">Programme points<input name="limit" type="number" min="1" max="999999999" value="${esc(filters.limit)}" placeholder="No limit"></label></div>
     <p>Up to includes the lowest guide price. Exactly requires a published price. Both hide unpriced fares. Use Points budget to combine balances.</p>${button('reset','Clear flight filters','','text')}`,'filterForm')
 }
+function withoutDates({from,until,departures,returnDate,...rest}){
+  return rest
+}
 function dates(){
-  modal('Travel dates',`<p>Leave either date blank for an open-ended range.</p><div class="formgrid">
-    <label>Earliest departure<input type="date" name="from" min="${todayISO()}" value="${filters.from||''}"></label>
-    <label>Latest departure<input type="date" name="until" min="${todayISO()}" value="${filters.until||''}"></label>
-    </div><p>${button('anytime','Any dates','','text')}</p>`,'dateForm')
+  const now=todayISO()
+  const selected=new Set((filters.departures||[]).filter(d=>d>=now))
+  const firstMonth=now.slice(0,7)
+  let shown=([...selected][0] || (filters.from>=now?filters.from:now)).slice(0,7)
+  modal('Travel dates',`
+    <div class="dateMode" role="group" aria-label="Choose how to search">
+      <button type="button" id="rangeMode">Date range</button>
+      <button type="button" id="specificMode">Specific dates</button>
+    </div>
+    <fieldset id="rangeFields">
+      <p>Leave either date blank for an open-ended range.</p>
+      <div class="formgrid">
+        <label>Earliest departure<input type="date" name="from" min="${now}" value="${filters.from||''}"></label>
+        <label>Latest departure<input type="date" name="until" min="${now}" value="${filters.until||''}"></label>
+      </div>
+    </fieldset>
+    <fieldset id="specificFields" hidden disabled>
+      <p>Pick one or more departure days, even across months.</p>
+      <div class="month">
+        <button type="button" id="earlier" aria-label="Previous month">${icon('left')}</button>
+        <input type="month" id="pickMonth" min="${firstMonth}" max="9999-12" aria-label="Departure month">
+        <button type="button" id="later" aria-label="Next month">${icon('right')}</button>
+      </div>
+      <div class="days" id="pickDays" role="group" aria-label="Departure days"></div>
+      <p class="dateKey">Matching departures with your filters</p>
+      <div id="picked" aria-live="polite"></div>
+      ${filters.trip==='one-way'?'<p>One way is selected in Flight filters.</p>':
+        `<label class="fixedReturn">Return on (optional)<input type="date" name="returnDate" value="${filters.returnDate||''}"></label>`}
+    </fieldset>
+    ${button('anytime','Any dates','','text')}`,'dateForm')
+  const form=$('dateForm'), back=form.elements.returnDate
+  const apply=form.querySelector('.primary')
+  function updateSelection(){
+    const days=[...selected].sort()
+    if(back)back.min=asDate(Date.parse(days.at(-1)||now)+day)
+    apply.disabled=!days.length
+    $('picked').innerHTML=days.map(d=>`<button type="button" data-remove="${d}" aria-label="Remove ${when(d,true)}">${when(d,true)} ${icon('close',13)}</button><input type="hidden" name="departures" value="${d}">`).join('')
+    for(const b of $('pickDays').querySelectorAll('button'))b.setAttribute('aria-pressed',selected.has(b.dataset.date))
+  }
+  function drawMonth(){
+    $('pickMonth').value=shown
+    $('earlier').disabled=shown===firstMonth
+    $('later').disabled=shown==='9999-12'
+    const dates=monthDates(shown)
+    const query={...withoutDates(filters),departures:dates,returnDate:back?.value}
+    const available=new Set(filterRoutes(inventory,query,saved.budget?plan:null).flatMap(r=>r.days))
+    $('pickDays').innerHTML=monthGrid(dates,(d,i)=>`<button type="button" data-date="${d}" ${d<now?'disabled':''}
+      class="${available.has(d)?'available':''}" aria-label="${when(d,true)}${available.has(d)?', matching departures':''}" aria-pressed="${selected.has(d)}">${i+1}</button>`)
+  }
+  function setMode(specific){
+    $('specificFields').hidden=$('specificFields').disabled=!specific
+    $('rangeFields').hidden=$('rangeFields').disabled=specific
+    $('specificMode').setAttribute('aria-pressed',specific)
+    $('rangeMode').setAttribute('aria-pressed',!specific)
+    apply.disabled=false
+    if(specific){updateSelection();drawMonth()}
+  }
+  function shiftMonth(step){
+    const d=new Date(shown+'-01')
+    shown=asDate(d.setUTCMonth(d.getUTCMonth()+step)).slice(0,7)
+    drawMonth()
+  }
+  $('earlier').onclick=()=>shiftMonth(-1)
+  $('later').onclick=()=>shiftMonth(1)
+  $('pickMonth').onchange=e=>{
+    const value=e.target.value
+    if(/^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value>=firstMonth)shown=value
+    drawMonth()
+  }
+  $('pickDays').onclick=e=>{
+    const d=e.target.closest('button')?.dataset.date
+    if(!d)return
+    if(selected.has(d))selected.delete(d)
+    else selected.add(d)
+    updateSelection()
+  }
+  $('picked').onclick=e=>{
+    const d=e.target.closest('button')?.dataset.remove
+    if(!d)return
+    selected.delete(d)
+    updateSelection()
+    const focus=$('pickDays').querySelector('[data-date="'+d+'"]')||$('picked').querySelector('button')||$('pickMonth')
+    focus.focus()
+  }
+  if(back)back.onchange=drawMonth
+  $('rangeMode').onclick=()=>setMode(false)
+  $('specificMode').onclick=()=>setMode(true)
+  setMode(!!filters.departures?.length)
 }
 function watch(f){
   if(saved.budget)f={...f,budget:true}
@@ -597,7 +701,12 @@ function useFilters(f){
 function submit(e){
   e.preventDefault()
   const form=e.target
-  const data=Object.fromEntries(new FormData(form))
+  const fields=new FormData(form)
+  const data=Object.fromEntries(fields)
+  if(form.id==='dateForm' && !$('specificFields').disabled){
+    data.departures=fields.getAll('departures')
+    if(!data.departures.length)return
+  }
   if(form.id==='dateForm' && data.from && data.until && data.from>data.until){
     form.elements.until.setCustomValidity('Choose a date on or after the first date.')
     form.elements.until.reportValidity()
@@ -610,9 +719,10 @@ function submit(e){
   }
   dialog.close()
   switch(form.id){
-    case 'dateForm':useFilters({...filters,...data});break
+    case 'dateForm':useFilters({...withoutDates(filters),...data});break
     case 'filterForm':
       if(!data.limit)data.exact=''
+      if(data.trip==='one-way')data.returnDate=''
       useFilters({...filters,...data})
       break
     case 'walletForm':
@@ -655,7 +765,7 @@ function act(action,id){
     case 'clearBudget':setBudget(false);break
     case 'filters':showFilters();break
     case 'dates':dates();break
-    case 'anytime':close();useFilters({...filters,from:'',until:''});break
+    case 'anytime':close();useFilters(withoutDates(filters));break
     case 'swap':useFilters({...filters,origin:filters.destination,destination:filters.origin});break
     case 'reset':close();useFilters({});break
     case 'more':page+=24;render();break

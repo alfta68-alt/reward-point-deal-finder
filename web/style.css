@@ -142,7 +142,7 @@ h3{font-size:19px;font-weight:670;letter-spacing:-.45px}
 .control label,form label{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:560}
 .control input,form input,form select,.control select{font-weight:480;font-size:14px;width:100%}
 .watch{padding:12px 20px;gap:14px}
-.watch b{flex:1;overflow-wrap:anywhere}
+.watch b{flex:1;min-width:0;overflow-wrap:anywhere}
 dialog{border:none;border-radius:20px;width:min(520px,94vw);max-height:90dvh;padding:24px;color:inherit;box-shadow:0 25px 90px #0f203f55}
 dialog::backdrop{background:#0a1d4166;backdrop-filter:blur(3px)}
 .modalHeader,.dayrow,.worth,.month{justify-content:space-between;gap:10px}
@@ -166,6 +166,30 @@ details summary{padding:15px 0;color:var(--blue);font-weight:600}
 .days button{background:#e4efff;color:#1553cb}
 .days button:disabled{color:#a3afc3;background:#f7f9fc;font-weight:400}
 .days button[aria-pressed=true],.days button:not(:disabled):hover{color:white;background:var(--blue)}
+#dateForm fieldset{margin:0;padding:0;border:0;min-width:0}
+#dateForm .formgrid label{min-width:0}
+#dateForm input{max-width:100%;min-width:0}
+.dateMode{display:flex;gap:4px;background:#eef3fb;padding:4px;border-radius:11px;margin:16px 0}
+.dateMode button{flex:1;padding:10px 4px;color:#52647e;font-size:13px}
+.dateMode button[aria-pressed=true]{background:white;color:var(--blue);box-shadow:0 1px 5px #15294c1c;border-radius:8px}
+#dateForm p{font-size:13px}
+#dateForm .month{margin:10px 0 3px}
+#pickMonth{padding:7px 10px;border:0;font-weight:650;width:184px}
+#pickDays{margin-bottom:10px;gap:4px}
+#pickDays button{position:relative;min-height:38px}
+#pickDays button:not(:disabled)[aria-pressed=false]{color:var(--navy);background:#f3f6fb}
+#pickDays button:not(:disabled)[aria-pressed=false]:hover{background:#dce9ff}
+#pickDays button.available:after,.dateKey:before{content:'';width:5px;height:5px;border-radius:50%;background:#09816c}
+#pickDays .available:after{position:absolute;bottom:4px;left:calc(50% - 2.5px)}
+#pickDays button.available[aria-pressed=true]:after{background:white}
+#dateForm .dateKey{display:flex;align-items:center;gap:7px;font-size:12px;color:#52647e}
+#picked{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0;max-height:90px;overflow:auto}
+#picked button{color:#194fc1;background:#eaf1ff;border-radius:20px;padding:7px 10px;font-size:12px}
+#dateForm .fixedReturn{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--edge);padding:12px 0 6px}
+.fixedReturn input{width:154px}
+#dateForm .primary:disabled{opacity:.5}
+#dateForm .modalActions{margin-top:12px}
+#dateForm>[data-act=anytime]{float:left;margin-top:18px}
 #toast{position:fixed;bottom:28px;left:50%;transform:translate(-50%,8px);opacity:0;background:var(--navy);color:white;padding:14px 24px;border-radius:12px;transition:.2s;pointer-events:none;z-index:4}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 footer{justify-content:space-between;gap:20px;margin:36px 0;padding:22px 0;border-top:1px solid var(--edge);color:var(--muted);font-size:12px;line-height:1.6}
@@ -197,6 +221,10 @@ footer button{flex:none}
  .transfer{grid-template-columns:1.6fr 1fr 1fr .75fr}
 }
 @media(max-width:700px){
+ #dateForm .formgrid{grid-template-columns:1fr}
+ #dateForm>[data-act=anytime]{margin-top:14px}
+ #dateForm .modalActions{gap:6px}
+ #dateForm .modalActions button{padding:10px 12px}
  .wrap{width:calc(100% - 28px)}
  .logo{font-size:20px}
  .logo img{width:31px;height:31px;margin-right:7px}

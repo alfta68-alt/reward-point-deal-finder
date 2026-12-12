@@ -1,4 +1,4 @@
-import {amexCost, matcher, today, age} from './model.js'
+import {amexCost, matcher, today, age, optionsForDates} from './model.js'
 import {byId} from './catalog.js'
 
 const metro=(places,code)=>places[code]?.metro||code
@@ -12,19 +12,6 @@ function tripFilter(places,query) {
   }
   const start=match(query.origin),end=match(query.destination)
   return row=>start(row.origin)&&end(row.destination)
-}
-
-function combine(out,back) {
-  const guide=out.guide && back.provider==='RewardFlights' && !back.points
-  const second=guide ? out : back
-  return {...out, returnDate:back.date, combined:true, guide:!!(out.guide||back.guide),
-    points:out.points && second.points ? out.points+second.points : null,
-    peak:out.peak || second.peak ? (out.peak||out.points)+(second.peak||second.points) : null,
-    fees:out.fees!=null && second.fees!=null ? out.fees+second.fees : null,
-    cash:out.cash && back.cash ? out.cash+back.cash : null,
-    operator:[out.operator,back.operator].filter(Boolean).join(' / '),
-    checked:[out.checked,back.checked].filter(Boolean).sort()[0],
-    backUrl:back.url}
 }
 
 function measurements(row, reference, transfers, values) {
@@ -44,14 +31,12 @@ function measurements(row, reference, transfers, values) {
   return {...row,amex,upperAmex,equivalent,net,pp:range(points,upperPoints),perAmex:range(amex,upperAmex)}
 }
 
-// Pair only reversed one-way legs from the same source, programme and cabin.
-// Airport-level legs are never stitched together using metro equivalence.
 export function compareTrips(inventory,query,transfers,values={},manual={},quotes=[],plan=null) {
   const {places,routes,cashFares}=inventory
   const matches=tripFilter(places,query)
-  const groups=new Map(),departures=[],returns=new Map()
+  const groups=new Map()
   const back=query.back||null
-  const routeKey=o=>key(o.origin,o.destination,o.provider,o.program)
+  const onDates=optionsForDates(routes,[query.date],back)
   const sameDates=o=>o.cabin===query.cabin && o.date===query.date && (o.returnDate||null)===back
   function add(o,kind){
     if(!sameDates(o)||!matches(o)) return
@@ -73,23 +58,13 @@ export function compareTrips(inventory,query,transfers,values={},manual={},quote
       provider:o.fareTime?'Google Flights via SerpApi':o.provider,name:o.name||o.title||o.provider},'cash')
   }
   for(const r of routes){
-    for(const o of r.options){
-      if(o.cabin!==query.cabin || (o.date!==query.date && o.date!==back)) continue
+    if(!matches(r))continue
+    for(const o of onDates(r)){
+      if(!sameDates(o)) continue
       const row={name:r.name,provider:r.provider,program:r.program,origin:r.origin,destination:r.destination,...o}
       if(row.checked && age(row.checked)>7) continue
-      if(sameDates(row)) award(row)
-      if(!back || row.returnDate) continue
-      if(row.date===query.date && matches(row)) departures.push(row)
-      if(row.date===back){
-        const id=routeKey(row)
-        if(!returns.has(id)) returns.set(id,[])
-        returns.get(id).push(row)
-      }
+      award(row)
     }
-  }
-  for(const out of departures){
-    const reverse=key(out.destination,out.origin,out.provider,out.program)
-    for(const inbound of returns.get(reverse)||[]) award(combine(out,inbound))
   }
   for(const row of quotes) {
     if(row.kind==='flight' && row.origin && row.destination && age(row.checked)<=7) award(row)

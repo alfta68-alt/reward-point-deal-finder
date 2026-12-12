@@ -33,7 +33,7 @@ The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the termin
 ## Flights
 
 1. Enter a city, country, or three-letter code in **From** or **To**. For example, use `Japan`, `Tokyo` or `HND`. When the feed groups airports, an airport search can return its wider metro area. The two-arrow button reverses a search.
-2. **Travel dates** limits the outbound departure date, including both ends of the range. Either end may stay empty. **Cabin** restricts the actual dates and prices displayed.
+2. Open **Travel dates** and choose **Date range** or **Specific dates**. Choose **Any dates** to browse all departures. **Cabin** restricts the dates and prices displayed.
 3. **Filters** adds programme, one-way or return, points currency and a price in the booking programme’s units. Choose **Up to** for a ceiling or **Exactly** for a fixed award price. A ceiling includes the lowest band of a guide. Exact matches require a quoted price. Entering an amount hides unpriced options. **Clear** resets the flight filters. The points budget has its own **Turn off** control.
 4. Switch between cards and list view. Sort by featured destinations, earliest date, lowest points, most dates or destination. Lowest points compares nominal programme units. Choose a trip type and currency first for closer comparisons. **Show more routes** reveals the next set.
 5. Open a card to browse months and select a highlighted date. Only the marked dates have a reported cabin. The first and last dates describe the range. Return offers show the inbound date beside each cabin. **Compare flights** opens that itinerary in Compare. **Add quote** opens a form for prices you have checked. **Check programme** opens the source or programme website.
@@ -41,6 +41,14 @@ The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the termin
 A route listing groups a directional airport or metro pair, programme and provider. The same journey can appear under multiple programmes. The count measures listings, not individual seats. Featured order is a curated mix of destinations, then routes with more reported dates.
 
 **Guide from** means an estimated one-way London-origin price for selected BA routes. The [BA award chart](https://awardtravelfinder.com/award-charts/british-airways/) provides off-peak and peak bands. The displayed date may cost more, and other Avios and cash combinations may exist. Unpriced entries stay visible by default.
+
+### Pick travel dates
+
+- **Date range** includes both endpoints. Leave either date blank for an open-ended search.
+- **Specific dates** opens a calendar. Select one departure or several alternatives, including days in different months. Use the arrows or month field to navigate. Tap a day again or remove its date below the calendar to deselect it. Only the days you pick are searched.
+- **Return on** is optional. For example, pick 4 and 7 April and enter 14 April as the return. The app checks 4–14 April and 7–14 April. The return must follow every departure. Leave it empty to match any trip departing on your selected days. If you selected **One way** in **Filters**, change that setting to enable returns.
+- Green dots mark departures matching the current filters and points budget. With a return date, the app looks for published returns or two matching one-way legs and checks the total points cost. It uses the same pairing rules as **Compare**. A date without a dot can still be selected for **Track search**.
+- Choose **Apply** to update Flights. **Cancel** keeps your previous selection. **Any dates** removes only the date restrictions. **Track search** saves your exact selection in Alerts. Open a result and choose **Compare flights** to check prices for that itinerary.
 
 ## Find trips for your points
 
