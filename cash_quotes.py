@@ -15,7 +15,7 @@ def signature(row):
 
 
 def quote(row, key):
-    carrier = {"virginatlantic": "VS", "tap": "TP"}[row["program"]]
+    carrier = {"virginatlantic": "VS", "tap": "TP", "aeroplan": "AC"}[row["program"]]
     params = dict(engine="google_flights", type=1, currency="GBP", gl="gb", hl="en",
                   departure_id=row["origin"], arrival_id=row["destination"], outbound_date=row["date"],
                   return_date=row["returnDate"], travel_class=list(CABINS.values()).index(row["cabin"]) + 1,
@@ -37,8 +37,9 @@ def main():
         args.error("Set SERPAPI_KEY and supply --limit between 1 and 100")
     feeds = Feeds(offline=True).snapshot()["feeds"]
     rows = [row for name in SOURCES if name in feeds and time.time() - feeds[name]["fetched"] < 172800
-            for row in feeds[name]["value"] if row["date"] > date.today().isoformat() and not row.get("cash")]
-    rows.sort(key=lambda r: (r.get("benchmark", 0) - r["fees"]) / r["points"], reverse=True)
+            for row in feeds[name]["value"]["rows"] if row["date"] > date.today().isoformat()
+            and row.get("returnDate") and not row.get("cash") and row["program"] in ("virginatlantic","tap","aeroplan")]
+    rows.sort(key=lambda r: (r.get("benchmark", 0) - (r["fees"] or 0)) / r["points"], reverse=True)
     path = CACHE / "cash.json"
     prices = json.loads(path.read_text()) if path.exists() else {}
     calls = found = 0

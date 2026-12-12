@@ -22,8 +22,8 @@ The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the termin
 | Source | What you can see | Limit |
 | --- | --- | --- |
 | [RewardFlights](https://github.com/intUnderflow/rewardflights.lucy.sh-data) | All future route, date and cabin combinations in the public calendar. British Airways was present during testing. | Metro areas, often covering several airports. No confirmed individual flight numbers, point quotes or seat counts. |
-| [Virgin Atlantic](https://flights.virginatlantic.com/en-gb/points-flight-deals) | Advertised UK return reward fares, both dates, cabin, Virgin Points and fees. Also scans the [UK deals](https://flights.virginatlantic.com/en-gb/), [Premium](https://flights.virginatlantic.com/en-gb/premium-flight-deals) and [Upper Class](https://flights.virginatlantic.com/en-gb/upper-class-flight-deals) pages. | Selected public offers. The airline can change the fares or page format. |
-| [TAP Miles&Go](https://www.flytap.com/en_pt/miles-flights) | Selected return award deals from the Portuguese market. | Fees use the latest available [Frankfurter](https://frankfurter.dev/) exchange rate. A missing rate leaves GBP fees unknown. |
+| [Virgin Atlantic](https://flights.virginatlantic.com/en-gb/points-flight-deals), [TAP Miles&Go](https://www.flytap.com/en_pt/miles-flights), [Air Canada Aeroplan](https://www.aircanada.com/en-ca/flights-from-london-uk) | Publicly advertised award and cash offers with dates, route, cabin, points and any fees shown. | Selected markets and pages. Advertised prices and market eligibility can change. The app converts currencies through [Frankfurter](https://frankfurter.dev/). A missing rate leaves fees unknown and excludes that cash comparison. |
+| [American](https://www.aa.com/en-gb/flights-from-london), [Aer Lingus](https://www.aerlingus.com/en-gb/flights-from-london), [Cathay](https://flights.cathaypacific.com/destinations/en_GB/flights-from-london), [Air India](https://www.airindia.com/en-in/book-flights/flights-from-london), [Ethiopian](https://www.ethiopianairlines.com/en-gb/), [Air New Zealand](https://www.airnewzealand.co.uk/flights/en-gb/flights-from-london-to-auckland) | Additional public fare pages for cash comparisons. | Availability varies by route and website. Air India was unavailable during the December 2026 test. Each-way prices shown on a return offer are excluded from value calculations. |
 | [Award Travel Finder](https://awardtravelfinder.com/docs/api/offers) | Dated UK transfer bonuses from Amex and Avios. | Only reported promotions with an expiry date. Targeted or unlisted offers can be missing. |
 | [Seats.aero](https://developers.seats.aero/reference/get-availability) and [Rooms.aero](https://developers.seats.aero/reference/rooms-get-availability) | Optional airline award summaries and hotel comparisons. | Your authorised API access, provider coverage and page budget apply. |
 | Your quotes and CSV | Add any programme or route you have checked yourself. | Accuracy and refresh are up to the source you used. |
@@ -34,20 +34,42 @@ The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the termin
 
 1. Enter a city, country, or three-letter code in **From** or **To**. For example, use `Japan`, `Tokyo` or `HND`. When the feed groups airports, an airport search can return its wider metro area. The two-arrow button reverses a search.
 2. **Travel dates** limits the outbound departure date, including both ends of the range. Either end may stay empty. **Cabin** restricts the actual dates and prices displayed.
-3. **Filters** adds programme, one-way or return, points currency and maximum programme points. Amex UK includes Avios reached via BA. A points ceiling excludes unknown prices and uses the lowest band of a guide. Use **Clear** to see all results again.
+3. **Filters** adds programme, one-way or return, points currency and a price in the booking programme’s units. Choose **Up to** for a ceiling or **Exactly** for a fixed award price. A ceiling includes the lowest band of a guide. Exact matches require a quoted price. Entering an amount hides unpriced options. **Clear** resets the flight filters. The points budget has its own **Turn off** control.
 4. Switch between cards and list view. Sort by featured destinations, earliest date, lowest points, most dates or destination. Lowest points compares nominal programme units. Choose a trip type and currency first for closer comparisons. **Show more routes** reveals the next set.
-5. Open a card to browse months and select a highlighted date. Only the marked dates have a reported cabin. The first and last dates on a card describe the range, not continuous availability. Return offers show the inbound date beside each cabin. **Compare** opens a quote form. **Check programme** opens the source or programme website.
+5. Open a card to browse months and select a highlighted date. Only the marked dates have a reported cabin. The first and last dates describe the range. Return offers show the inbound date beside each cabin. **Compare flights** opens that itinerary in Compare. **Add quote** opens a form for prices you have checked. **Check programme** opens the source or programme website.
 
 A route listing groups a directional airport or metro pair, programme and provider. The same journey can appear under multiple programmes. The count measures listings, not individual seats. Featured order is a curated mix of destinations, then routes with more reported dates.
 
 **Guide from** means an estimated one-way London-origin price for selected BA routes. The [BA award chart](https://awardtravelfinder.com/award-charts/british-airways/) provides off-peak and peak bands. The displayed date may cost more, and other Avios and cash combinations may exist. Unpriced entries stay visible by default.
 
+## Find trips for your points
+
+1. On **Flights**, **Compare** or **Best value**, enter your spending limits per traveller in **Points budget**. Blank amounts count as zero once you apply the budget. You can spend less than your whole balance. Leave cities blank on Flights for destination ideas.
+2. Choose **Mix · Avios first** to spend existing programme points and transfer the smallest necessary Amex block. **Mix · Amex first** preserves existing programme points where possible. **Require Amex + Avios** only shows options using both currencies. **Amex only** and **Avios only** each restrict spending to one currency.
+3. Choose **Add partner points** to enter other balances, such as Virgin Points, Aeroplan or Hilton Honors. A mix can use your existing points in the booking programme plus an eligible Amex top-up. Count Avios across linked clubs once. The calculator keeps unrelated currencies separate.
+4. Select **Apply budget** or **Update budget**. Open a flight date for the transfer route, expected points received and remaining budget. **Best value** ranks the matching offers with a cash comparison. **Compare** checks the whole itinerary, including both legs of a return. Each suggestion uses the starting balances independently.
+5. **Turn off** restores unpriced and over-budget options while keeping the amounts for next time. **Saved** always shows all bookmarks. Amounts and preferences persist in this browser.
+
+For example, at a 1-to-1 transfer rate, a 27,500 Avios award can use **20,000 Avios and 7,500 Amex points**. If the price is 27,200 and the smallest suitable transfer is 7,500, you use 19,700 existing Avios and retain 300 Avios. An unrelated 12,000 Virgin Points award could instead use 4,500 existing Virgin Points and 7,500 Amex. Cash charges are always extra.
+
+Guide ranges use the lowest price to filter. **Low end only** means the upper price exceeds the budget. Check the actual price before transferring. Plans include transfer minimums, increments and reported bonuses. An indirect Avios route assumes the required linked accounts and eligible transfers. Check any caps, transfer delays and terms. The app cannot see account restrictions, personalised promotions or vouchers.
+
+## Compare flights for set dates
+
+1. Select **Compare** or open **Compare flights** on a calendar day. The initial example looks for a London–New York economy return. Set departure, optional return and cabin. A blank return searches one way. You can leave either place blank to compare existing data across routes.
+2. Choose **Compare**. With both places filled, the server checks matching city-pair links discovered on the supported airlines’ public pages. It reuses successful scans for 30 minutes. An airline may publish only selected dates. **Route search coverage** shows the offers found before date filtering. Source failures and missing fares appear separately.
+3. The results group nearby airports by city where the calendar supplies aliases. Choose **Exact airports only** and enter three-letter airport codes to require matching airports. A metro-only calendar record cannot confirm a specific airport. Check stops, luggage, schedules, refund conditions and any market restrictions yourself.
+4. Compare shows the cash fares and reward prices for the same travel dates, direction and cabin. It pairs two one-way rewards only when both directions are available on the specified dates with reversed airport codes, the same source and programme. A BA return guide doubles the London one-way estimates. A guide stays labelled and cannot win a best-value badge.
+5. The lowest complete matching cash fare is the reference for all rewards in its group, including competing airlines. Enter a different full fare in pounds and select **Apply** to change the reference for this comparison. **Reset** restores the automatic price. This override lasts until you reload the page. **Other published dates** opens a separate search.
+6. Sort by pence per programme point or per Amex point. Both deduct award fees. The all-Amex cost assumes a full transfer from zero programme points. The budget breakdown shows your actual proposed mix. A dash means a required price, charge or transfer route is missing. The estimated cost using **My points** adds the assumed value of the redeemed points to the fees.
+
 ## Best value
 
-- **Recent quotes** includes complete flight quotes and hotel comparisons checked within the last seven days, excluding past travel. Use the type menu for flights, hotels or route estimates.
+- **Recent quotes** includes complete flight quotes and hotel comparisons checked within the last seven days, excluding past travel. A published award can use a competing cash fare with identical airport codes, dates and cabin. The latest Compare scan contributes while its results are current. Use the type menu for flights, hotels or route estimates.
 - **Add quote** records a personal comparison. Enter a route or hotel, date, programme, cabin or room, cash cost, points required and award fees. Use the same passengers, fare conditions and trip length on both sides. Enter zero only when there really are no fees. The form previews the calculation. Choose **Remove** to delete a quote.
 - **Pence per point** equals `100 × (cash fare in GBP − cash paid with the award in GBP) ÷ programme points`. For instance, £480 cash against 25,000 points plus £80 yields **1.60p**. Negative values mean the award charges exceed the cash price. Hotel comparisons with unknown award fees are explicitly marked gross. Values are per redeemed point. The Amex equivalent rounds up for transfer minimums and increments.
-- **Estimated return values** are shown separately. Virgin pairs its advertised reward with the lowest observed return cash fare on the same route and cabin, showing the different dates. A same-date pair instead qualifies for Recent quotes. BA uses the first reported outbound and inbound dates seven days apart, doubles the one-way guide, and compares with [BA business](https://www.britishairways.com/travel/low-price-finder/public/en_gb?cabin=J) or [economy](https://www.britishairways.com/travel/low-price-finder/public/en_gb?numNights=1&region=EUK) route benchmarks observed 12 December 2026. These static benchmarks do not update on refresh. Ranges rank by their lower value. Use dates and fares you have verified to compare actual offers.
+- For personal flight quotes, enter the origin and destination codes and any return date to include them in **Compare**. A title alone is sufficient for **Best value**.
+- **Estimated flight values** are separate. The public scrapers can pair an advertised reward with the lowest observed cash fare on different dates for the same programme, route, trip type and cabin. Both sets of dates are shown. BA uses reported outbound and inbound dates seven days apart, doubles the one-way guide and compares with [BA business](https://www.britishairways.com/travel/low-price-finder/public/en_gb?cabin=J) or [economy](https://www.britishairways.com/travel/low-price-finder/public/en_gb?numNights=1&region=EUK) route benchmarks observed 12 December 2026. These static benchmarks do not update on refresh. Ranges rank by their lower value. Use dates and fares you have verified to compare actual offers.
 
 ## Alerts, transfers and saved routes
 
@@ -55,7 +77,7 @@ A route listing groups a directional airport or metro pair, programme and provid
 
 **Best conversions** lets you choose Amex UK or British Airways Avios, type a balance and filter by partner type. The calculator rounds down to a valid transfer block, shows points left over and applies the largest matching reported bonus. The value ranking uses the estimated value received divided by the source points actually transferred. Published promotions may have caps or eligibility rules that the model does not know. Read the linked terms before relying on a bonus.
 
-**My points** stores optional balances and lets you change the assumed pence per partner point. The starting values are editable planning assumptions. A large number of hotel points can be worth less than a smaller number of miles. An affordability hint checks a single balance at the displayed price. It does not combine balances, apply vouchers or read accounts.
+**My points** stores optional balances and lets you change the assumed pence per partner point. The starting values are editable planning assumptions. A large number of hotel points can be worth less than a smaller number of miles. Searches tracked with a budget use your latest saved amounts and spending preference. Reopening a tracked search also restores whether it uses the budget.
 
 The base catalogue was reviewed on 12 December 2026 against [Amex UK](https://www.americanexpress.com/en-gb/rewards/membership-rewards/travel/all), [Points or Cash](https://pointsorcash.app/programs/amex-uk), [BA’s linked Avios programmes](https://www.britishairways.com/content/the-british-airways-club/avios/combine-avios) and [Nectar](https://www.britishairways.com/nectar/). Base rates and times are maintained in `web/catalog.js`. Bonus dates and percentages refresh separately.
 
@@ -98,11 +120,15 @@ py app.py
 
 If the lists are omitted, a configured key enables all 26 flight sources and five hotel sources in `feeds.py`. The default is one page per programme, up to 1,000 flight summaries or 500 one-night hotel entries each. This can use 31 requests per refresh. Increase `AWARD_PAGES` from 1 to 10 only within your quota. Pagination is bounded. Data sources shows truncated programmes. Neither a full worldwide scan nor a new live airline search runs when you filter.
 
+The optional [Seats.aero cached search](https://developers.seats.aero/reference/cached-search) checkbox in **Compare** uses the configured flight programmes and requires airport codes. Each uncached query uses one request per leg, up to 1,000 results per direction. A truncated response is flagged. The normal flight filters only operate on downloaded data.
+
 Hotel rates with a cash comparison appear in Best value. Hilton and Marriott are the Amex UK hotel partners covered by this optional feed. For Accor and Radisson use a personal quote or CSV. Transfer comparisons for all four are available without a key.
 
 ### Optional same-date cash prices
 
-After a public refresh, run this separate command to check cash prices for upcoming Virgin and TAP returns through [SerpApi Google Flights](https://serpapi.com/google-flights-api). It sends the published airports, cabin, airline and travel dates to SerpApi. Each query may use paid search credits. The command requires a limit and never runs automatically.
+Set `SERPAPI_KEY` before starting the app to enable the optional [Google Flights via SerpApi](https://serpapi.com/google-flights-api) checkbox in **Compare**. Enter airport codes and choose dates and cabin. Each uncached submission with this option selected can consume one paid search credit. It sends the itinerary for one adult to SerpApi. Airline page scans work without a key. Your points balances stay in the browser.
+
+After a public refresh, the separate command below checks cash prices for a limited number of published Virgin, TAP and Air Canada returns. This command also uses search credits and never runs automatically.
 
 ```powershell
 $env:SERPAPI_KEY = Read-Host 'Enter your SerpApi key'
@@ -116,15 +142,15 @@ Refresh PointPilot afterwards. Results last 24 hours. The lowest matching airlin
 Create `awards.local.csv` beside `app.py` in UTF-8, using the header below. Refresh after editing. The following rows illustrate the format only. Replace all dates and numbers with your own observations.
 
 ```csv
-kind,program,origin,destination,date,cabin,points,fees_gbp,cash_gbp,checked,operator,hotel,url
-flight,BA,LHR,JFK,2027-04-15,Business,88000,249.50,1450,2026-12-12,BA,,https://www.britishairways.com/
-hotel,marriott,,Paris,2027-04-15,Standard,45000,15,310,2026-12-12,,Example hotel,https://www.marriott.com/
+kind,program,origin,destination,date,cabin,points,fees_gbp,cash_gbp,checked,operator,hotel,url,return_date
+flight,BA,LHR,JFK,2027-04-15,Business,88000,249.50,1450,2026-12-12,BA,,https://www.britishairways.com/,2027-04-22
+hotel,marriott,,Paris,2027-04-15,Standard,45000,15,310,2026-12-12,,Example hotel,https://www.marriott.com/,
 ```
 
-Use ISO dates, three-letter airport codes, positive whole points, and decimal GBP prices without currency symbols. Flight cabin names are Economy, Premium Economy, Business or First. Use one row per award. Unknown cash and fees can be blank. Flight comparisons require both amounts. Use a partner ID from `web/catalog.js` or `feeds.py` for automatic conversion estimates. A custom programme name also works. Hotels require a hotel name. Keep external links on HTTPS.
+Use ISO dates, three-letter airport codes, positive whole points, and decimal GBP prices without currency symbols. Flight cabin names are Economy, Premium Economy, Business or First. Use one row per award. Omit `return_date` or leave it blank for one way. For returns supply the total points, cash and fees for the entire trip. Unknown cash and fees can be blank. Flight value calculations require both amounts. Use a partner ID from `web/catalog.js` or `feeds.py` for automatic conversion estimates. A custom programme name also works. Hotels require a hotel name. Keep external links on HTTPS.
 
 ## Tests and attribution
 
-Run `py -m unittest -v` for the offline Python tests. The separate browser smoke test uses an existing Chrome installation, Playwright for Python and a downloaded calendar with a New York business-class award. Run `py -m pip install playwright` in a test environment and then `py browser_test.py`. It checks discovery, date and point filters, quotes, saved routes, alerts, conversions and mobile overflow in an isolated browser. Screenshots stay in `.cache`.
+Run `py -m unittest -v` for the offline Python tests. The separate browser checks use Chrome, Playwright for Python and a downloaded calendar with London–New York economy and business awards. Run `py -m pip install playwright` in a test environment and then `py browser_test.py`. It checks discovery, fixed prices, mixed budgets, transfers, dated comparisons, personal quotes, saved routes, alerts and mobile layouts in an isolated browser. Screenshots stay in `.cache`.
 
 Contains data from [RewardFlights](https://github.com/intUnderflow/rewardflights), made available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Individual contents are under [DbCL 1.0](https://opendatacommons.org/licenses/dbcl/1-0/). The downloaded databases are separate from the source code. Respect provider terms and the share-alike requirements when redistributing adapted data. The [Inter font](https://fonts.google.com/specimen/Inter) uses the [SIL Open Font License](web/OFL.txt). [Destination photo credits](PHOTOS.md) list the original Unsplash pages.

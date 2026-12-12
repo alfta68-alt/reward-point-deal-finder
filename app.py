@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 from feeds import Feeds, ROOT
+from search import Search
 
 WEB = ROOT / "web"
 
@@ -28,9 +29,27 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(content)
 
-    def do_GET(self):
+    def local(self):
         port = self.server.server_port
-        if self.headers.get("Host") not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+        return self.headers.get("Host") in {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    def do_POST(self):
+        if not self.local() or self.path != "/api/compare" or self.headers.get("X-PointPilot") != "compare":
+            return self.send_error(403)
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 2048:
+                raise ValueError()
+            request = json.loads(self.rfile.read(size))
+            result = self.server.search.run(request)
+        except BlockingIOError:
+            return self.send_error(409)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return self.send_error(400)
+        self.reply(json.dumps(result).encode(), "application/json")
+
+    def do_GET(self):
+        if not self.local():
             return self.send_error(403)
         path = urlsplit(self.path).path
         if path == "/api/data":
@@ -51,6 +70,7 @@ def main():
     options = args.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", options.port), Handler) as server:
         server.feeds = Feeds(options.offline)
+        server.search = Search(server.feeds)
         server.feeds.snapshot()
         url = f"http://127.0.0.1:{server.server_port}/"
         print(f"PointPilot is running at {url}  (Ctrl+C to stop)", flush=True)

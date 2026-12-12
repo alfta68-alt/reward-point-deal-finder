@@ -6,6 +6,7 @@ from playwright.sync_api import sync_playwright, expect
 
 from app import Handler, ThreadingHTTPServer
 from feeds import CACHE, Feeds
+from search import Search
 
 
 class Quiet(Handler):
@@ -13,11 +14,58 @@ class Quiet(Handler):
         pass
 
 
+def verify_prices(page):
+    """Exercise matching and funding independently of changing provider availability."""
+    page.evaluate("""async () => {
+        const {fundingPlan, makePlanner}=await import('/budget.js')
+        const {compareTrips}=await import('/compare.js')
+        const {filterRoutes, conversions, today, asDate, day, offers}=await import('/model.js')
+        const check=(ok,msg)=>{if(!ok) throw new Error(msg)}
+        const transfers=conversions('amex',10000,[],{})
+        const w={amex:7500,avios:20000,mode:'mix'}
+        const plan=(id,points,override={})=>fundingPlan(id,points,{...w,...override},transfers)
+        const p=plan('BA',27500)
+        check(p.amex===7500 && p.used===20000 && p.remaining===0 && p.via==='BA','mixed')
+        check(!plan('BA',27501) && !plan('BA',27500,{amex:7499}),'caps')
+        check(!plan('BA',27500,{mode:'amexOnly'}) && !plan('BA',27500,{mode:'aviosOnly'}),'single currency')
+        check(plan('BA',10000).amex===0 && plan('BA',10000,{mode:'amexFirst'}).used===2500,'order')
+        check(plan('BA',10000,{mode:'both'}).amex>0 && !plan('BA',400,{mode:'both'}),'require both')
+        check(plan('finnair',20200).via==='qatar' && plan('finnair',20200).remaining===300,'linked')
+        check(!plan('virginatlantic',12000) && !plan('tap',12000),'no Avios pooling')
+        check(plan('virginatlantic',12000,{balances:{virginatlantic:4500}}).amex===7500,'partner balance')
+        check(plan('tap',12000,{balances:{tap:12000}}).amex===0,'existing only')
+        check(plan('hilton',1221).remaining===79 && plan('singapore',601).amex===1200,'steps')
+        const bonus=conversions('amex',10000,[{to:'British Airways',wallet:'amex',percent:25}],{})
+        check(fundingPlan('BA',27500,w,bonus).amex===6000,'bonus')
+        const date=asDate(Date.now()+30*day),back=asDate(Date.now()+35*day)
+        const query={origin:'LHR',destination:'JFK',date,back,cabin:'Economy',rank:'programme'}
+        const base={...query,provider:'Example',program:'BA',checked:today(),points:15000,fees:55}
+        const out={...base,options:[base,{...base,points:14000,guide:true}]}
+        const inbound={...base,origin:'JFK',destination:'LHR',date:back,points:12500,fees:45}
+        const full={...base,returnDate:back,program:'virginatlantic',points:20000,fees:80}
+        const fare={...query,returnDate:back,checked:today(),cash:500}
+        const inv={places:{LHR:{},JFK:{}},routes:[out,{...inbound,options:[inbound]},{...full,options:[full]}],
+            cashFares:[fare,{...fare,cash:600},{...fare,cash:10,eachWay:true},{...fare,cash:30,returnDate:null},
+                       {...fare,cash:35,cabin:'Business'},{...fare,cash:90,date:back}]}
+        const group=compareTrips(inv,query,transfers)[0]
+        check(group.reference===500 && group.cash.length===3 && group.best.pp[0]===2.1,'matching cash')
+        const scoped=wallet=>compareTrips(inv,query,transfers,{}, {}, [],makePlanner(wallet,transfers))
+        const funded=scoped(w)[0]
+        check(funded.awards.length===2 && funded.best.points===27500 && funded.best.fees===100,'paired')
+        check(scoped({...w,amex:3000}).length===0,'whole return')
+        const exact=limit=>filterRoutes(inv,{origin:'LHR',exact:'yes',limit})
+        check(exact(15000).length===1 && !exact(14000).length && !exact(17000).length,'exact price')
+        const ranked=offers({...inv,hotels:[],routes:[{...full,options:[{...full,benchmark:900}]}]},[])
+        check(ranked.length===1 && ranked[0].value===2.1 && !ranked[0].guide,'same-date ranking')
+    }""")
+
+
 def exercise(page, url):
     errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("pageerror", lambda error: (print(error.stack),errors.append(str(error))))
     page.set_default_timeout(5000)
     page.goto(url, wait_until="networkidle")
+    verify_prices(page)
     page.screenshot(path=str(CACHE / "desktop.png"))
     assert page.locator(".card").count() > 0, "Download a calendar with py app.py first"
     print("Routes", page.locator(".count").inner_text())
@@ -43,6 +91,10 @@ def exercise(page, url):
     expect(page.locator("#bar")).to_be_hidden()
     print("Estimates",page.locator(".deal").count())
     page.screenshot(path=str(CACHE / "value.png"))
+    if page.locator('[data-act="guide"]').count():
+        page.locator('[data-act="guide"]').first.click()
+        expect(page.locator('#daily')).to_be_visible()
+        page.click('[data-act="close"]')
     page.click('nav a[href="#alerts"]')
     expect(page.locator(".watch")).to_have_count(1)
     expect(page.locator(".transfer")).to_have_count(17)
@@ -73,13 +125,71 @@ def exercise(page, url):
     page.click('nav a[href="#saved"]')
     page.reload(wait_until="networkidle")
     expect(page.locator(".card")).to_have_count(1)
+    page.click('nav a[href="#compare"]')
+    expect(page.locator('#tripForm')).to_be_visible()
+    page.screenshot(path=str(CACHE / 'compare.png'))
+    page.fill('#tripForm [name="back"]','')
+    page.click('#tripForm button')
+    expect(page.locator('#tools')).to_contain_text("One way")
+    expect(page.locator('.matchup').first).to_be_visible()
+    page.locator('.moneyform input').first.fill('500')
+    page.locator('.moneyform button').first.click()
+    expect(page.locator('.matchhead').first).to_contain_text("£500 entered by you")
+    page.locator('[data-act="resetCash"]').first.click()
+    page.select_option('#rankby','programme')
+    page.fill('#tripForm [name="origin"]','XXX')
+    page.click('#tripForm button')
+    expect(page.locator('#results')).to_contain_text("No matching flights")
+    page.fill('#tripForm [name="origin"]','LON')
+    page.click('#tripForm button')
+    page.fill('#budgetForm [name="maxAmex"]','7500')
+    page.fill('#budgetForm [name="maxAvios"]','20000')
+    page.select_option('#budgetForm select','both')
+    page.click('#budgetForm .outline')
+    expect(page.locator('.matchup .funding').first).to_contain_text('20,000 Avios + 7,500 Amex')
+    expect(page.locator('.matchup .funding').first).to_contain_text('Low end only')
+    page.screenshot(path=str(CACHE / 'mixed.png'),full_page=True)
+    page.select_option('#budgetForm select','amexOnly')
+    page.click('#budgetForm .primary')
+    expect(page.locator('#results')).to_contain_text('No matching flights')
+    page.select_option('#budgetForm select','mix')
+    page.click('#budgetForm .primary')
     page.click('nav a[href="#flights"]')
+    page.reload(wait_until='networkidle')
+    expect(page.locator('#budgetForm [name="maxAvios"]')).to_have_value('20000')
+    page.fill('#destination','JFK')
+    expect(page.locator('.card .funding').first).to_contain_text('20,000 Avios + 7,500 Amex')
+    page.locator('[data-act="detail"]').first.click()
+    expect(page.locator('#daily')).to_contain_text('Transfer 7,500 Amex')
+    page.click('[data-act="close"]')
+    page.click('#budget [data-act="wallet"]')
+    expect(page.locator('#walletForm details').first).to_have_attribute('open','')
+    page.fill('[name="balance-virginatlantic"]','4500')
+    page.click('#walletForm .primary')
+    expect(page.locator('#budget')).to_contain_text('1 partner balance')
+    page.click('[data-act="watch"]')
+    page.click('nav a[href="#alerts"]')
+    expect(page.locator('.watch').last).to_contain_text("My points budget")
+    page.locator('[data-act="openWatch"]').last.click()
+    expect(page.locator('#budgetForm')).to_have_class('applied')
     page.set_viewport_size(dict(width=390,height=844))
-    page.screenshot(path=str(CACHE / "phone.png"))
-    for name in ["flights","value","alerts","saved"]:
+    page.screenshot(path=str(CACHE / "mixed-phone.png"))
+    for name in ["flights","value","compare","alerts","saved"]:
         page.click(f'nav a[href="#{name}"]')
         expect(page.locator('nav a[aria-current="page"]')).to_have_attribute('href','#'+name)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), name
+        if name == "compare":
+            page.screenshot(path=str(CACHE / 'compare-phone.png'),full_page=True)
+    page.click('nav a[href="#flights"]')
+    page.click('#budget [data-act="clearBudget"]')
+    page.click('.heading [data-act="reset"]')
+    page.screenshot(path=str(CACHE / "phone.png"))
+    page.click('[data-act="filters"]')
+    page.select_option('[name="program"]','BA')
+    page.select_option('[name="exact"]','yes')
+    page.fill('[name="limit"]','27500')
+    page.click('#filterForm .primary')
+    expect(page.locator('.empty')).to_be_visible()
     assert not errors, errors
     print("Browser checks passed")
 
@@ -87,6 +197,7 @@ def exercise(page, url):
 if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1",0),Quiet) as server, sync_playwright() as playwright:
         server.feeds = Feeds(offline=True)
+        server.search = Search(server.feeds)
         Thread(target=server.serve_forever,daemon=True).start()
         browser=playwright.chromium.launch(channel="chrome",headless=True)
         try:

@@ -7,6 +7,7 @@
 <title>PointPilot · Reward flights</title>
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="compare.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -14,6 +15,7 @@
   <a href="#flights" class="logo"><img src="mark.svg" alt="" width="36" height="36">Point<span>Pilot</span></a>
   <nav aria-label="Main">
     <a href="#flights" data-icon="plane">Flights</a>
+    <a href="#compare" data-icon="swap">Compare</a>
     <a href="#value" data-icon="trend">Best value</a>
     <a href="#alerts" data-icon="bell">Alerts<span id="indicator"></span></a>
     <a href="#saved" data-icon="bookmark">Saved</a>
@@ -43,6 +45,8 @@
   <datalist id="cities"></datalist>
 </section>
 <div id="banner"></div>
+<section id="compareSearch" hidden></section>
+<section id="budget" aria-label="Points budget" hidden></section>
 <div id="tools"></div>
 <div id="results" aria-live="polite"><div class="empty">Loading award calendars…</div></div>
 <footer><span>Contains data from <a href="https://github.com/intUnderflow/rewardflights" target="_blank" rel="noopener">RewardFlights</a> under <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>. Check availability and price with the programme before transferring.</span>

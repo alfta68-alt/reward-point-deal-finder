@@ -13,7 +13,7 @@ from datetime import date, datetime
 from pathlib import Path
 from threading import Lock
 from urllib.parse import urlencode
-from airlines import SOURCES, airline_data
+from airlines import PUBLISHERS, SOURCES, airline_data
 
 ROOT = Path(__file__).resolve().parent
 CACHE = ROOT / ".cache"
@@ -209,7 +209,11 @@ def read_csv(path):
                 raise ValueError("Expected flight or hotel")
             if points <= 0 or not row["program"] or checked > date.today().isoformat():
                 raise ValueError("Invalid award")
-            results.append(dict(kind=kind, origin=origin, destination=dest, date=iso(row["date"]),
+            outbound = iso(row["date"])
+            inbound = iso(row["return_date"]) if kind == "flight" and row.get("return_date") else None
+            if inbound and inbound <= outbound:
+                raise ValueError("Return must follow departure")
+            results.append(dict(kind=kind, origin=origin, destination=dest, date=outbound, returnDate=inbound,
                                 cabin=cabin, program=row["program"], name=PROGRAMMES.get(row["program"], row["program"]),
                                 points=points, cash=money(row.get("cash_gbp")), fees=money(row.get("fees_gbp")),
                                 currency="GBP", operator=row.get("operator"), hotel=row.get("hotel"),
@@ -222,7 +226,7 @@ class Feeds:
     def __init__(self, offline=False):
         self.offline = offline
         self.lock = Lock()
-        self.pool = ThreadPoolExecutor(max_workers=4)
+        self.pool = ThreadPoolExecutor(max_workers=6)
         self.pending, self.errors, self.attempts = set(), {}, {}
         self.data = {}
         self.key = os.getenv("SEATS_AERO_KEY")
@@ -235,6 +239,8 @@ class Feeds:
         for name in [*PUBLIC, *self.sources]:
             try:
                 record = json.loads((CACHE / (name + ".json")).read_text(encoding="utf-8"))
+                if name in SOURCES and not isinstance(record.get("value"), dict):
+                    continue
                 if record["sources"] == self.sources.get(name) and "value" in record and record.get("fetched"):
                     self.data[name] = record
             except (OSError, KeyError, ValueError):
@@ -266,7 +272,7 @@ class Feeds:
     def snapshot(self, force=False):
         now = time.time()
         with self.lock:
-            for name in [*PUBLIC, *self.sources]:
+            for name in ["calendar", "rates", "bonuses", *SOURCES, *self.sources]:
                 cooldown = 21600 if name in self.sources else (3600 if name != "rates" else 43200)
                 if force:
                     cooldown = 900 if name in self.sources or name in SOURCES else 60
@@ -276,7 +282,10 @@ class Feeds:
                     self.attempts[name] = now
                     self.pool.submit(self.load, name)
             output = dict(feeds=dict(self.data), pending=list(self.pending), offline=self.offline,
-                          errors=dict(self.errors), premium=bool(self.key), programs=PROGRAMMES)
+                          errors=dict(self.errors), premium=bool(self.key), programs=PROGRAMMES,
+                          publishers={k: {"name": v[1], "url": SOURCES[k]} for k,v in PUBLISHERS.items()},
+                          searchSeats=bool(self.sources.get("seats")) and not self.offline,
+                          searchCash=bool(os.getenv("SERPAPI_KEY")) and not self.offline)
         local = ROOT / "awards.local.csv"
         cash = CACHE / "cash.json"
         if cash.exists():

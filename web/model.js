@@ -6,7 +6,7 @@ export const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lon
 export const norm = text => String(text??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
 export const age = date => (Date.parse(today()) - Date.parse(date?.slice(0,10))) / day
 export const keyFor = row => [row.origin,row.destination,row.program,row.provider].join('|')
-function matcher(query, places) {
+export function matcher(query, places) {
   const q = norm(query)
   if (!q) return () => true
   const exact = q.length === 3 && (places[q.toUpperCase()] || Object.values(places).some(x=>x.search?.includes(q.toUpperCase())))
@@ -18,11 +18,11 @@ function matcher(query, places) {
   return code=>matching.has(code)
 }
 
-export function loadInventory(input) {
+export function loadInventory(input, searches={}) {
   const {calendar, rates, seats, rooms} = input.feeds
   const cal = calendar?.value
   const places = {...cal?.places}
-  const routes = new Map(), hotels = []
+  const routes = new Map(), hotels = [], cashFares=[]
   const start = today()
   if (cal) {
     const epoch = Date.parse(cal.epoch)
@@ -54,17 +54,28 @@ export function loadInventory(input) {
   for (const [metro,p] of Object.entries(places)) {
     for (const code of p.search||[]) if (/^[A-Z]{3}$/.test(code)) aliases[code]={...p,search:[metro],metro}
   }
-  const published=['virgin','tap'].flatMap(k=>{
-    const feed=input.feeds[k]
-    return feed && Date.now()/1000-feed.fetched<=172800 ? feed.value : []
-  })
+  const publisherFeeds=Object.keys(input.publishers||{}).map(k=>input.feeds[k])
+    .filter(feed=>feed && Date.now()/1000-feed.fetched<=172800)
+  const publicData=[...publisherFeeds,...Object.values(searches).filter(f=>Date.now()/1000-f.fetched<1800)]
+  const published=publicData.flatMap(f=>[...f.value.rows,...f.value.cash])
   const rows = [...published,...(seats?.value.rows||[]),...(rooms?.value.rows||[]),...(input.imports||[])]
   const cities={LHR:'London',MAN:'Manchester',GLA:'Glasgow',EDI:'Edinburgh',FNC:'Funchal',LIS:'Lisbon'}
-  for(const r of published) cities[r.destination]=r.city
+  for(const r of published) {
+    if(r.city && r.city!==r.destination) cities[r.destination]=r.city
+    if(r.originCity && r.originCity!==r.origin) cities[r.origin]=r.originCity
+  }
   for (const row of rows) {
     if (row.date<start) continue
     const fx = row.currency==='GBP' ? 1 : rates?.value.rates[row.currency]
-    const priced = {...row, cash:fx && row.cash!=null ? row.cash/fx : null, fees:fx && row.fees!=null ? row.fees/fx : null}
+    const priced = {...row, cash:fx && row.cash!=null ? row.cash/fx : null, fees:fx && row.fees!=null ? row.fees/fx : null,
+      benchmark:fx && row.benchmark ? row.benchmark/fx : null}
+    if(row.kind!=='hotel'){
+      for (const c of [row.origin,row.destination]) places[c] ||= aliases[c] || {name:cities[c]||c}
+      if(!row.points && row.cash) {
+        if(priced.cash) cashFares.push(priced)
+        continue
+      }
+    }
     const quote = row.returnDate && input.cash?.[[row.program,row.origin,row.destination,row.date,row.returnDate,row.cabin].join('|')]
     if(quote){
       priced.cash=quote.price
@@ -75,15 +86,14 @@ export function loadInventory(input) {
       hotels.push(priced)
       continue
     }
-    for (const c of [row.origin,row.destination]) places[c] ||= aliases[c] || {name:cities[c]||c}
     const key = keyFor(row)
     if (!routes.has(key)) routes.set(key,{...row,options:[]})
     routes.get(key).options.push(priced)
   }
-  return {routes:[...routes].map(([id,r])=>({...r,id})), hotels, places}
+  return {routes:[...routes].map(([id,r])=>({...r,id})), hotels, places, cashFares}
 }
 
-export function filterRoutes(inventory,filters) {
+export function filterRoutes(inventory,filters,plan=null) {
   const {origin,destination,from,until,cabin,program,limit,wallet,trip} = filters
   const {places} = inventory
   const departs=matcher(origin,places), arrives=matcher(destination,places)
@@ -94,7 +104,9 @@ export function filterRoutes(inventory,filters) {
     if (wallet==='avios' && !p?.avios || wallet==='amex' && !p?.direct && !p?.avios) continue
     const options=r.options.filter(o=>(!from || o.date>=from) && (!until || o.date<=until) &&
       (!trip || (trip==='return')===!!o.returnDate) &&
-      (!cabin || o.cabin===cabin) && (!limit || o.points && o.points<=+limit))
+      (!cabin || o.cabin===cabin) &&
+      (!limit || (filters.exact ? !o.guide && o.points===+limit : o.points && o.points<=+limit)) &&
+      (!plan || plan(r.program,o.points)))
     if (!options.length) continue
     const days=[...new Set(options.map(o=>o.date))].sort()
     const cheapest=options.reduce((best,o)=>!best || o.points && (!best.points || o.points<best.points) ? o : best,null)
@@ -135,12 +147,34 @@ export function amexCost(id,points,conversions) {
 
 export function offers(inventory,quotes) {
   const result = []
-  const flights=inventory.routes.flatMap(r=>r.options.filter(o=>o.cash>0 || o.benchmark>0))
+  // For ranked published offers require identical codes, dates, trip type and cabin.
+  // Keep personal quotes intact. Compare also offers a wider metro-area match.
+  const key=o=>[o.origin,o.destination,o.date,o.returnDate,o.cabin].join('|')
+  const fares=new Map()
+  for(const o of inventory.cashFares||[]){
+    if(o.eachWay || !(o.cash>0) || !(age(o.checked)<=7))continue
+    const id=key(o)
+    if(!fares.has(id)||fares.get(id).cash>o.cash)fares.set(id,o)
+  }
+  const flights=[], seen=new Set()
+  for(const r of inventory.routes){
+    if(r.provider==='RewardFlights')continue
+    for(const o of r.options){
+      if(!(o.points>0))continue
+      const fare=fares.get(key(o))
+      const useFare=fare && (!o.cash || fare.cash<o.cash)
+      if(!useFare&&!o.cash&&!o.benchmark)continue
+      const id=JSON.stringify([key(o),r.provider,r.program,o.operator,o.points,o.fees,useFare?fare.cash:o.cash||o.benchmark])
+      if(seen.has(id))continue
+      seen.add(id)
+      flights.push(useFare?{...o,cash:fare.cash,cashUrl:fare.url,cashName:fare.name,benchmark:null,fareTime:null}:o)
+    }
+  }
   for (const o of [...quotes,...flights,...inventory.hotels]) {
     const cash=o.cash||o.benchmark
     if (o.date<today() || !(o.points>0 && cash>0) || age(o.checked)>7 || !o.checked) continue
     // Incomplete flight quotes are excluded. Hotel cash comparisons are gross.
-    if (o.fees==null && o.kind!=='hotel') continue
+    if (o.fees==null && o.kind!=='hotel' || o.eachWay) continue
     result.push({...o, cash, guide:!!o.benchmark, gross:o.fees==null, value:100*(cash-(o.fees??0))/o.points})
   }
   const ba=inventory.routes.filter(r=>r.program==='BA' && r.provider==='RewardFlights')
