@@ -235,6 +235,29 @@ export function filterRoutes(inventory,filters,plan=null,sort='') {
   return result
 }
 
+export function favouriteDates(inventory,filters,rank,plan){
+  const payment=rank==='cash'?'cash':'points'
+  const routes=filterRoutes(inventory,{...filters,payment},plan)
+  const byRoute=new Map(routes.map(r=>[r.id,r]))
+  const deals=rank==='value'
+    ? offers({...inventory,routes,hotels:[]}).filter(o=>o.value>0)
+      .map(fare=>({route:byRoute.get(keyFor(fare)),fare,price:-fare.value}))
+    : routes.flatMap(route=>route.options.map(fare=>({route,fare,
+      price:fareSortPrice(fare,rank,route.cashOnly)/(route.cashOnly?(fare.travellers||1):1)
+    }))).filter(deal=>Number.isFinite(deal.price))
+  deals.sort((a,b)=>a.price-b.price ||
+    Number(!!a.fare.airlinePublished)-Number(!!b.fare.airlinePublished) ||
+    (a.fare.fees??Infinity)-(b.fare.fees??Infinity) ||
+    a.fare.date.localeCompare(b.fare.date))
+  const dates=new Set()
+  return deals.filter(({fare})=>{
+    const key=[fare.date,fare.returnDate||''].join('|')
+    if(dates.has(key))return false
+    dates.add(key)
+    return true
+  }).slice(0,4)
+}
+
 export function activeBonuses(feed) {
   if (!feed || Date.now()/1000-feed.fetched>86400) return []
   const now=today()

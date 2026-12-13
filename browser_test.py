@@ -47,7 +47,10 @@ def check_empty_production(page, url):
 
 
 def check_airline_offers(page, url):
+    page.clock.install()
     now=int(time())
+    later=(date.today()+timedelta(days=16)).isoformat()
+    later_price=195
     fare=dict(origin="LHR",destination="JFK",date=(date.today()+timedelta(days=12)).isoformat(),
               cabin="Economy",currency="GBP",cash=499,provider="Fixture airline",name="Fixture airline",
               url="https://airline.example/offers")
@@ -57,6 +60,7 @@ def check_airline_offers(page, url):
         data.update(offline=False,pending=[],publishers={"fixture":{"url":fare["url"],"name":fare["provider"]}})
         data["feeds"]["fixture"]=dict(fetched=now,value={"rows":[],"cash":[fare,dict(fare,origin="MAN"),dict(fare,origin="JFK",destination="LHR"),
                                                                          dict(fare,destination="CDG"),dict(fare,destination="MAD"),
+                                                                         dict(fare,destination="MAD",date=later,cash=later_price),
                                                                          dict(fare,origin="MAN",destination="CDG"),
                                                                          dict(fare,cash=1,url="https://other.example/offers"),
                                                                          dict(fare,cash=2,eachWay=True)]})
@@ -93,6 +97,45 @@ def check_airline_offers(page, url):
     expect(page.locator("#verifiedOnly")).to_be_checked()
     page.uncheck("#verifiedOnly")
     expect(page.locator(".card")).to_have_count(1)
+
+    page.fill("#destination","Europe")
+    page.get_by_role("button",name="Save search",exact=True).click()
+    page.fill('#favouriteForm [name="name"]',"Europe getaway")
+    page.get_by_role("button",name="Save to Favourites").click()
+    favourite=page.locator(".favourite")
+    suggestions=favourite.locator(".favourite-dates li")
+    expect(favourite.get_by_role("heading",name="Europe getaway")).to_be_visible()
+    expect(suggestions).to_have_count(2)
+    expect(suggestions.first).to_contain_text("£195")
+    expect(suggestions.first).to_contain_text("MAD")
+    expect(suggestions.first.locator(".booking a")).to_have_attribute("href",fare["url"])
+    page.reload(wait_until="networkidle")
+    expect(suggestions.first).to_contain_text("£195")
+    later_price=595
+    now+=1
+    page.clock.fast_forward("01:01")
+    expect(suggestions.first).to_contain_text("£499")
+    expect(suggestions.last).to_contain_text("£595")
+    favourite.get_by_role("button",name="Open search").click()
+    expect(page.locator("#origin")).to_have_value("London")
+    expect(page.locator("#destination")).to_have_value("Europe")
+    page.get_by_role("button",name="Save search",exact=True).click()
+    expect(favourite).to_have_count(1)
+    favourite.get_by_role("button",name="Open search").click()
+    page.click('#bar [data-act="dates"]')
+    page.fill('#dateForm [name="from"]',later)
+    page.fill('#dateForm [name="until"]',later)
+    page.click("#dateForm .primary")
+    page.get_by_role("button",name="Save search",exact=True).click()
+    page.get_by_role("button",name="Save to Favourites").click()
+    expect(favourite).to_have_count(2)
+    exact=favourite.filter(has=page.get_by_role("heading",name="London → Europe",exact=True))
+    expect(exact.locator(".favourite-dates li")).to_have_count(1)
+    expect(exact.locator(".favourite-price")).to_contain_text("£595")
+    page.set_viewport_size({"width":320,"height":844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    exact.get_by_role("button",name="Remove").click()
+    expect(favourite).to_have_count(1)
     page.close()
 
 
@@ -159,6 +202,20 @@ def check_verified_workflow(page, url):
     page.click('nav a[href="#value"]')
     expect(page.locator(".deal")).to_have_count(1)
 
+    page.click('nav a[href="#flights"]')
+    page.fill("#origin","London")
+    page.fill("#destination","USA")
+    page.get_by_role("button",name="Save search",exact=True).click()
+    page.get_by_role("button",name="Save to Favourites").click()
+    suggestions=page.locator(".favourite-dates li")
+    rank=page.locator("[data-favourite-rank]")
+    expect(suggestions).to_have_count(1)
+    expect(suggestions).to_contain_text("VS3")
+    rank.select_option("cost")
+    expect(suggestions).to_contain_text("20,000")
+    rank.select_option("value")
+    expect(suggestions).to_contain_text("1.85p per point")
+
     page.click('nav a[href="#compare"]')
     page.click('[data-act="fareWatch"]')
     page.fill('[name="target"]',"490")
@@ -170,10 +227,12 @@ def check_verified_workflow(page, url):
     expect(page.locator(".cashlist a")).to_have_attribute("href","https://seller.example/book")
     assert len(requests)==1, "Reload reused the fresh provider search"
     page.set_viewport_size({"width":320,"height":844})
-    for tab in ("flights","compare","value","alerts","saved"):
+    for tab in ("flights","compare","value","alerts","saved","favourites"):
         page.click(f'nav a[href="#{tab}"]')
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), tab
     page.clock.fast_forward("31:00")
+    expect(page.locator(".favourite-empty")).to_be_visible()
+    expect(suggestions).to_have_count(0)
     page.click('nav a[href="#compare"]')
     expect(page.get_by_role("heading",name="No verified flights found")).to_be_visible()
     expect(page.locator(".cashlist,.matchrow")).to_have_count(0)
@@ -193,7 +252,7 @@ if __name__ == "__main__":
             check_empty_production(browser.new_page(),url)
             check_airline_offers(browser.new_page(),url)
             check_verified_workflow(browser.new_page(),url)
-            print("Verified-only flight listings, prices, alerts, mobile and reload checks passed")
+            print("Flight listings, prices, favourites, alerts, mobile and reload checks passed")
         finally:
             browser.close()
             server.shutdown()

@@ -159,6 +159,18 @@ h3{font-size:19px;font-weight:670;letter-spacing:-.45px}
 .control input,form input,form select,.control select{font-weight:480;font-size:14px;width:100%}
 .watch{padding:12px 20px;gap:14px}
 .watch b{flex:1;min-width:0;overflow-wrap:anywhere}
+.favourite-header,.favourite-controls{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:18px 22px}
+.favourite-header h2,.favourite-header p{overflow-wrap:anywhere}
+.favourite-header p,.favourite-dates p,.favourite-dates small,.favourite-controls label{font-size:13px;color:var(--muted);margin-top:4px}
+.favourite-controls{background:#f6f9fe;border-block:1px solid #e7ecf3;padding-block:10px}
+.favourite-controls select{padding-block:7px}
+.favourite-dates{margin:0;padding:0;list-style:none}
+.favourite-dates li{display:grid;grid-template-columns:1.7fr 1fr 1fr;align-items:center;gap:16px;padding:16px 22px}
+.favourite-dates li+li{border-top:1px solid #e7ecf3}
+.favourite-dates .favourite-price strong{font-size:18px}
+.favourite-dates .figure{color:#087364;font-size:15px}
+.favourite-dates .booking+.booking{display:flex;margin-top:8px}
+.favourite-empty{padding:18px 22px;color:var(--muted)}
 dialog{border:none;border-radius:20px;width:min(520px,94vw);max-height:90dvh;padding:24px;color:inherit;box-shadow:0 25px 90px #0f203f55}
 dialog::backdrop{background:#0a1d4166;backdrop-filter:blur(3px)}
 .modalHeader,.dayrow,.worth,.month{justify-content:space-between;gap:10px}
@@ -294,6 +306,8 @@ footer button{flex:none}
  .transfer .figure{grid-column:span 2}
  .transfer .figure small{display:inline;margin-left:8px}
  .watch{gap:10px;padding:8px 12px;font-size:12px}
+ .favourite-header,.favourite-controls,.favourite-dates li,.favourite-empty{padding-inline:14px}
+ .favourite-dates li{grid-template-columns:1fr;gap:8px}
  dialog{padding:18px}
  .formgrid{gap:12px}
  .modalActions{flex-wrap:wrap}

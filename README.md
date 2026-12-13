@@ -11,7 +11,7 @@ Set-Location 'C:\Programming\python\Vibecoded\reward-point-deal-finder'
 py app.py
 ```
 
-The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the terminal open. Press **Ctrl+C** there to stop the server. The app uses the Python 3.10+ standard library and a modern browser. The standard library is sufficient. Flight results require an authorised provider connection.
+The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the terminal open. Press **Ctrl+C** there to stop the server. The app uses the Python 3.10+ standard library and a modern browser. Airline-published offers are available on startup. Connect a provider for live flight searches.
 
 - `py app.py --no-browser` starts the local server without opening a window.
 - `py app.py --offline` uses local reference data and any unexpired results already in the browser tab.
@@ -46,6 +46,15 @@ Check the actual price before transferring. Plans include transfer minimums, inc
 3. Use the additional filters for stops, journey duration, departure times and fare rules when the provider supplies those details. Optional bag and seat allowances affect the displayed trip estimate. The provider fare is also shown separately when allowances are added.
 4. A paired award return can consist of two checked one-way tickets. Compare labels these as **Two singles**.
 5. **Book with** opens the seller or airline. When a provider supplies a search link, confirm the flight numbers and booking details on that page.
+
+## Favourite searches and suggested dates
+
+1. Set your filters on **Flights**, then select **Save search**. For example, enter **London** and **Europe**, and leave **Travel dates** open to discover the cheapest days. Give the search a name and save it.
+2. Open **Favourites** for up to four suggested date combinations per search. Each suggestion shows the route, dates, cabin, price, source and booking link. Saved date ranges, selected days, return dates and other filters apply to the suggestions.
+3. Use **Rank by** to choose the cheapest cash fare per person, lowest points cost, lowest known fees on a reward booking, or best value per point. Points totals appear with their programme. Value per point requires a verified cash and reward fare for the same airport pair, dates and cabin.
+4. Select **Open search** to restore the filters in Flights, or **Remove** to delete the favourite. A search saved with a points budget uses your latest balances and spending preference.
+
+Favourites are stored in this browser. Suggested dates update with airline feeds and use recent Compare results from the same browser tab while those results are fresh. Use **Compare** for a new provider search when you need more options.
 
 ## Best value
 
@@ -98,6 +107,6 @@ Searches can consume provider credits. **Route search coverage** reports failure
 
 ## Tests and attribution
 
-Run `py -m unittest -v` for the offline Python tests. Run `py browser_test.py` with Playwright for Python and Chrome to check listings, sorting, booking links, alerts, reloads and quote expiry. Test fixtures are intercepted inside the test browser. The running app has no fixture fallback.
+Run `py -m unittest -v` for the offline Python tests. Run `py browser_test.py` with Playwright for Python and Chrome to check listings, sorting, booking links, favourites, date rankings, alerts, reloads and quote expiry. Test fixtures are intercepted inside the test browser. The running app has no fixture fallback.
 
 Contains data from [RewardFlights](https://github.com/intUnderflow/rewardflights), made available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Individual contents are under [DbCL 1.0](https://opendatacommons.org/licenses/dbcl/1-0/). The downloaded databases are separate from the source code. Respect provider terms and the share-alike requirements when redistributing adapted data. The [Inter font](https://fonts.google.com/specimen/Inter) uses the [SIL Open Font License](web/OFL.txt). [Destination photo credits](PHOTOS.md) list the original Unsplash pages.

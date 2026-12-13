@@ -3,7 +3,7 @@ import {compareTrips,suggestions,travelDates,cashTotal} from './compare.js'
 import {makePlanner} from './budget.js'
 import {flightLinks,secureUrl} from './booking.js'
 import {partners, byId, CABINS, AMEX, COMBINE, REWARD, PROMOS} from './catalog.js'
-import {asDate, today, day, loadInventory, filterRoutes, conversions, activeBonuses, amexCost, offers, fareSortPrice, freshSearch} from './model.js'
+import {asDate, today, day, norm, loadInventory, filterRoutes, conversions, activeBonuses, amexCost, offers, fareSortPrice, freshSearch, favouriteDates} from './model.js'
 
 const photos = ["NYC","TYO","DXB","SIN","PAR","SYD","LAX","HKG","ROM","AMS","BCN","SFO","CPT","BKK","MAD","LIS","YTO","ATH","PRG","WAS","BER","LON"]
 const $=id=>document.getElementById(id)
@@ -30,7 +30,7 @@ const opt=(v,label,current)=>`<option value="${esc(v)}" ${v===current?'selected'
 const empty=(heading,text,button='')=>`<div class="empty"><h3>${esc(heading)}</h3><p>${esc(text)}</p>${button}</div>`
 const pref='pointpilot-v1'
 let saved={bookmarks:[],watches:[],values:{},amex:0,avios:0,balances:{},budget:false,mode:'mix',
-  fareAlerts:[],priceHistory:{}}
+  favourites:[],fareAlerts:[],priceHistory:{}}
 try { Object.assign(saved,JSON.parse(localStorage.getItem(pref))) } catch {}
 if(!saved.verifiedHistory){
   saved.priceHistory={}
@@ -124,8 +124,8 @@ function setBudget(enabled){
   drawBudget()
   render()
 }
-function funding(id,o,short=false){
-  if(!saved.budget||!o.points||tab==='saved')return ''
+function funding(id,o,short=false,budget=saved.budget){
+  if(!budget||!o.points||tab==='saved')return ''
   const p=plan(id,o.points)
   if(!p)return ''
   const unit=p.avios?'Avios':name(id)+' pts'
@@ -180,7 +180,7 @@ async function refresh(force=false){
       }
       updateAlerts()
       updateTravelAlerts()
-      if(changed || tab==='alerts')render()
+      if(changed || tab==='alerts' || tab==='favourites')render()
       if (!input.pending.length) break
       force=false
       await new Promise(r=>setTimeout(r,1300))
@@ -201,6 +201,7 @@ function render(){
   const views={
     compare:['Compare flights','Search for recently verified cash and reward flights.'],
     flights:['Find flights','Browse dated airline offers and fares verified by connected providers.'],
+    favourites:['Favourites','Save a search and see the best dates from current fares.'],
     value:['Best value per point','Compare cash savings in pence per point, after known fees.'],
     alerts:['Alerts & transfers','Find transfer bonuses and keep an eye on the routes you want.'],
     saved:['Saved routes','Your bookmarked routes, with their latest reported cabin availability.']
@@ -243,10 +244,12 @@ function render(){
   if (tab==='compare') return renderCompare()
   if (tab==='alerts') return renderAlerts()
   if (tab==='value') return renderValue()
+  if (tab==='favourites') return renderFavourites()
   renderFlights()
 }
 
 let trip, routeData={}, isScanning=false, searchIssue='', listSize=10, scanId=0, coverage={}
+let recentChecks=sessionValue('pointpilot-favourite-checks')||{}
 let tripGroups=[], otherDates=[], calendarDays=[], activeDeparture
 let comparisonSubmitted=false
 function saveComparison(){
@@ -256,6 +259,13 @@ function saveComparison(){
 function travelKey(q){
   return JSON.stringify([q.origin.toUpperCase(),q.destination.toUpperCase(),q.date,q.back,q.cabin,
     q.travellers,q.flex,q.strict,q.stops,q.duration,q.time,q.rules,q.bags,q.seatCost])
+}
+function rememberCheck(query,results){
+  recentChecks[JSON.stringify([travelKey(query),query.seats,query.payment])]=results
+  recentChecks=Object.fromEntries(Object.entries(recentChecks).map(([key,entries])=>
+    [key,Object.fromEntries(Object.entries(entries).filter(([,entry])=>freshSearch(entry)))])
+    .filter(([,entries])=>Object.keys(entries).length))
+  saveSession('pointpilot-favourite-checks',recentChecks)
 }
 function bestCash(groups,q){
   return groups.filter(g=>g.lowest).map(({lowest})=>({...cashTotal(lowest,q),row:lowest}))
@@ -406,6 +416,7 @@ async function runSearch(){
     const result=await res.json()
     if(id!==scanId)return
     routeData=result.results
+    if(Object.keys(routeData).length)rememberCheck(q,routeData)
     inventory=loadInventory(input,routeData)
     coverage=result.coverage||{}
     searchIssue=result.errors.length?'Could not check '+result.errors.join(', ')+'. Other results are still shown.':''
@@ -418,6 +429,7 @@ async function runSearch(){
       updateTravelAlerts(true)
       saveComparison()
       if(tab==='compare')renderCompare()
+      if(tab==='favourites')renderFavourites()
     }
   }
 }
@@ -589,7 +601,7 @@ function renderFlights(){
   $('tools').innerHTML=`<div class="toolbar">
     <div class="heading"><h2>${isSaved?'Saved routes':'Available routes'}</h2><span class="count">${num(n)}</span>
     ${active?button('reset','Clear','','text'):''}</div>
-    <div class="options">${!isSaved?button('watch','Track search','bell','outline track'):''}
+    <div class="options">${!isSaved?button('saveFavourite','Save search','star','outline track')+button('watch','Track search','bell','outline track'):''}
     ${!isSaved?`<select id="payment" aria-label="Payment type">${[['both','Cash or points'],['cash','Cash only'],['points','Points only']].map(([k,v])=>opt(k,v,f.payment)).join('')}</select>`:''}
     ${!isSaved?`<label class="verified-filter"><input id="verifiedOnly" type="checkbox" ${f.verifiedOnly?'checked':''}> Live verified only</label>`:''}
     ${!isSaved?button('compareCash','Search by date','date'):''}
@@ -639,6 +651,100 @@ function card(r){
     <div class="cost"><span>${cost(r,r.cheapest)}</span>
     <button type="button" aria-label="View ${esc(routeName(r))} dates" data-act="detail" data-id="${esc(r.id)}">${icon('arrow',21)}</button></div>
   </article>`
+}
+const favouriteRanks=[
+  ['cash','Cheapest cash fares'],
+  ['cost','Lowest points cost'],
+  ['outlay','Lowest fees on rewards'],
+  ['value','Best value per point']
+]
+function ranksFor(payment){
+  return favouriteRanks.filter(([rank])=>payment==='cash'?rank==='cash':payment==='points'?rank!=='cash':true)
+}
+const favouriteRoute=f=>[f.origin||'Anywhere',f.destination||'Anywhere'].join(' → ')
+const favouriteKey=f=>JSON.stringify(Object.entries(f).map(([key,value])=>[key,
+  key==='departures'?[...value].sort():typeof value==='string'?norm(value):value]).sort(([a],[b])=>a.localeCompare(b)))
+function favouriteSummary(f){
+  return [dateLabel(f,true)||'Any dates',f.cabin||'All cabins',
+    f.trip==='return'?'Return only':f.trip==='one-way'?'One way only':'',
+    f.payment==='cash'?'Cash only':f.payment==='points'?'Points only':'Cash or points',
+    f.program&&name(f.program),f.wallet==='amex'?'Amex UK':f.wallet==='avios'?'Avios':'',
+    f.limit&&(f.exact?'Exactly ':'Up to ')+num(f.limit)+' pts',f.budget&&'My points budget',
+    f.verifiedOnly&&'Live verified only'].filter(Boolean).join(' · ')
+}
+function saveFavourite(){
+  const query=Object.fromEntries(Object.entries({...filters,budget:saved.budget})
+    .filter(([,value])=>Array.isArray(value)?value.length:value))
+  const key=favouriteKey(query)
+  if(saved.favourites.some(f=>favouriteKey(f.query)===key)){
+    location.hash='favourites'
+    toast('This search is already in Favourites')
+    return
+  }
+  modal('Save search',`<p>${esc(favouriteRoute(query))}</p><p class="browse-note">${esc(favouriteSummary(query))}</p>
+    <div class="formgrid"><label class="wide">Name<input name="name" required maxlength="130" value="${esc(favouriteRoute(query))}"></label></div>`,
+    'favouriteForm','Save to Favourites')
+  $('favouriteForm').onsubmit=e=>{
+    e.preventDefault()
+    e.stopPropagation()
+    const title=e.target.elements.name.value.trim()||favouriteRoute(query)
+    const options=ranksFor(query.payment)
+    const rank=options.some(([key])=>key===sort)?sort:options[0][0]
+    saved.favourites.push({id:crypto.randomUUID(),title,query,rank})
+    persist()
+    dialog.close()
+    location.hash='favourites'
+    toast('Search saved in Favourites')
+  }
+}
+function favouriteFare({route,fare},budget){
+  const travellers=fare.travellers||1
+  const price=route.cashOnly
+    ? `<strong>${gbp(fare.cash/travellers)}</strong> <small>per person${travellers>1?' · '+gbp(fare.cash)+' for '+travellers:''}</small>`
+    : cost(route,fare)
+  return `<li>
+    <div><b>${when(fare.date,true)}${fare.returnDate?' – '+when(fare.returnDate,true):''}</b>
+    <p>${esc(routeName(route))} (${esc(route.origin)} → ${esc(route.destination)})</p>
+    <p>${esc(fare.cabin)} · ${fare.returnDate?'Return':'One way'} · ${esc(fare.name||fare.provider)}</p>
+    <small>${fareSource(fare)}${!fare.airlinePublished&&fare.name!==fare.provider?' · '+esc(fare.provider):''}</small></div>
+    <div class="favourite-price">${price}
+    ${fare.cashQuote?`<p class="figure">${fare.value.toFixed(2)}p per point</p><small>Compared with ${gbp(fare.cash)} cash</small>`:''}
+    ${funding(route.program,fare,true,budget)}</div>
+    <div>${booking(fare,route,route.cashOnly)}${fare.cashQuote?booking(fare.cashQuote,null,true,true):''}</div>
+  </li>`
+}
+function renderFavourites(){
+  if(!saved.favourites.length){
+    $('results').innerHTML=empty('No favourite searches','Set your filters on Flights and select Save search.',
+      button('home','Explore flights','plane','primary'))
+    return
+  }
+  const checked=Object.fromEntries(Object.values(recentChecks).flatMap((entries,index)=>
+    Object.entries(entries).map(([key,entry])=>[index+'|'+key,entry])))
+  const current=input?loadInventory(input,{...checked,...routeData}):inventory
+  const focusedRank=document.activeElement?.dataset.favouriteRank
+  $('results').innerHTML=saved.favourites.map(({id,title,query,rank})=>{
+    const dates=favouriteDates(current,query,rank,query.budget?plan:null)
+    const ranks=ranksFor(query.payment)
+    return `<section class="panel favourite" aria-labelledby="favourite-${esc(id)}">
+      <div class="favourite-header">
+        <div><h2 id="favourite-${esc(id)}">${esc(title)}</h2>${title!==favouriteRoute(query)?`<p>${esc(favouriteRoute(query))}</p>`:''}
+        <p>${esc(favouriteSummary(query))}</p></div>
+        <div class="options">${button('openFavourite','Open search','arrow','outline',id)}
+        ${button('removeFavourite','Remove','','text',id)}</div>
+      </div>
+      <div class="favourite-controls">
+        <h3>Suggested dates</h3>
+        ${ranks.length>1?`<label>Rank by <select data-favourite-rank="${esc(id)}" aria-label="Rank deals for ${esc(title)}">
+          ${ranks.map(([key,label])=>opt(key,label,rank)).join('')}
+        </select></label>`:''}
+      </div>
+      ${dates.length?`<ol class="favourite-dates">${dates.map(deal=>favouriteFare(deal,!!query.budget)).join('')}</ol>`:`<p class="favourite-empty">${input?.pending.length?'Checking flight sources…':
+        rank==='value'?'Compare cash and reward fares for the same route, dates and cabin to find the value per point.':
+        'No current fares match this search and ranking. Check again after the next refresh, or use another ranking.'}</p>`}
+    </section>`
+  }).join('')
+  if(focusedRank)document.querySelector(`[data-favourite-rank="${CSS.escape(focusedRank)}"]`)?.focus()
 }
 function renderValue(){
   const inv=Object.keys(routeData).length?loadInventory(input,routeData):inventory
@@ -1017,6 +1123,20 @@ function act(action,id){
       renderFlights()
       break
     case 'watch':watch(filters);break
+    case 'saveFavourite':saveFavourite();break
+    case 'openFavourite':{
+      const {query,rank}=saved.favourites.find(f=>f.id===id)
+      const {budget,...f}=query
+      sort=rank==='value'?'cost':rank
+      if(!!budget!==saved.budget)setBudget(!!budget)
+      useFilters(f)
+      break
+    }
+    case 'removeFavourite':
+      saved.favourites=saved.favourites.filter(f=>f.id!==id)
+      persist()
+      renderFavourites()
+      break
     case 'routeWatch':
       close()
       watch({origin:modalRoute.origin,destination:modalRoute.destination,
@@ -1056,6 +1176,13 @@ document.addEventListener('click',e=>{
   }
 })
 document.addEventListener('change',({target:t})=>{
+  if(t.dataset.favouriteRank){
+    const favourite=saved.favourites.find(f=>f.id===t.dataset.favouriteRank)
+    favourite.rank=t.value
+    persist()
+    renderFavourites()
+    return
+  }
   switch(t.id){
     case 'cabin':filters.cabin=t.value;page=12;saveFlightView();renderFlights();break
     case 'sort':sort=t.value;page=12;saveFlightView();renderFlights();break
