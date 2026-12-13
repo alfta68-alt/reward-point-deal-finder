@@ -1,4 +1,4 @@
-import {amexCost, matcher, today, age, optionsForDates, cheapestCash, asDate, day, fareSortPrice} from './model.js'
+import {amexCost, matcher, today, optionsForDates, cheapestCash, asDate, day, fareSortPrice, verifiedFlight} from './model.js'
 import {byId} from './catalog.js'
 
 const metro=(places,code)=>places[code]?.metro||code
@@ -64,16 +64,17 @@ function measurements(row, reference, transfers, values) {
   return {...row,amex,upperAmex,equivalent,net,pp:range(points,upperPoints),perAmex:range(amex,upperAmex)}
 }
 
-export function compareTrips(inventory,query,transfers,values={},manual={},quotes=[],plan=null) {
+export function compareTrips(inventory,query,transfers,values={},plan=null) {
   const {places,routes,cashFares}=inventory
   const matches=tripFilter(places,query)
   const groups=new Map()
   const back=query.back||null
+  const now=Date.now()/1000
   const travellers=query.travellers||1
   const onDates=optionsForDates(routes,[query.date],back)
   const sameDates=o=>o.cabin===query.cabin && o.date===query.date && (o.returnDate||null)===back
   function add(o,kind){
-    if(!sameDates(o)||!matches(o) || !eligible(o,query)) return
+    if(!verifiedFlight(o,now)||!sameDates(o)||!matches(o) || !eligible(o,query)) return
     if(kind==='cash' && o.travellers && o.travellers!==travellers)return
     if(kind==='awards' && o.seats!=null && +o.seats<travellers)return
     const city=code=>query.strict?code:metro(places,code)
@@ -82,39 +83,27 @@ export function compareTrips(inventory,query,transfers,values={},manual={},quote
     if(!groups.has(id)) groups.set(id,{id,origin:from,destination:to,awards:[],cash:[],seen:new Set()})
     const g=groups.get(id)
     const fingerprint=key(kind,o.origin,o.destination,o.provider,
-      kind==='cash'?[o.cash,o.name,!!o.eachWay,o.url,o.seller]:[o.program,o.points,o.fees,o.operator],
-      o.uid||null,o.provider==='Local CSV'?[o.url,o.backUrl]:null)
+      kind==='cash'?[o.cash,o.url,o.seller]:[o.program,o.points,o.fees],o.flightNumbers,o.returnFlightNumbers)
     if(!g.seen.has(fingerprint)){
       g.seen.add(fingerprint)
       g[kind].push(o)
     }
-  }
-  function award(o){
-    add(o,'awards')
-    if(o.cash>0 && !o.benchmark) add({...o, cash:o.cash, url:o.cashUrl||o.url,
-      provider:o.fareTime?'Google Flights via SerpApi':o.provider,name:o.name||o.title||o.provider},'cash')
   }
   for(const r of routes){
     if(!matches(r))continue
     for(const o of onDates(r)){
       if(!sameDates(o)) continue
       const row={name:r.name,provider:r.provider,program:r.program,origin:r.origin,destination:r.destination,...o}
-      if(row.checked && age(row.checked)>7) continue
-      award(row)
+      add(row,'awards')
     }
   }
-  for(const row of quotes) {
-    if(row.kind==='flight' && row.origin && row.destination && age(row.checked)<=7) award(row)
-  }
-  for(const fare of cashFares) if(fare.cash>0 && age(fare.checked)<=7) add(fare,'cash')
+  for(const fare of cashFares) add(fare,'cash')
   for(const g of groups.values()){
     g.cash.sort((a,b)=>Number(!!a.eachWay)-Number(!!b.eachWay)||a.cash-b.cash)
-    const quoted=g.cash.filter(o=>o.travellers===travellers && !o.eachWay)
-    const lowest=cheapestCash(travellers>1 && quoted.length?quoted:g.cash,o=>cashTotal(o,query).total)
+    const lowest=cheapestCash(g.cash,o=>cashTotal(o,query).total)
     g.lowest=lowest
     if(query.payment==='cash')g.cash=lowest?[lowest]:[]
-    g.own=manual[g.id]>0?manual[g.id]:null
-    g.reference=g.own??(lowest?cashTotal(lowest,query).total:null)
+    g.reference=lowest?cashTotal(lowest,query).total:null
     if(query.payment==='cash')g.awards=[]
     if(plan) g.awards=g.awards.filter(o=>plan(o.program,o.points*travellers))
     g.awards=g.awards.map(o=>measurements({...o,points:o.points?o.points*travellers:null,
@@ -152,7 +141,7 @@ export function suggestions(inventory,query,plan=null){
   const isReturn=!!query.back
   const list=[]
   function consider(o){
-    if(!o.eachWay && o.date>=today() && o.cabin===query.cabin && !!o.returnDate===isReturn &&
+    if(verifiedFlight(o) && o.date>=today() && o.cabin===query.cabin && !!o.returnDate===isReturn &&
        matches(o) && (!plan || plan(o.program,o.points))) list.push(o)
   }
   if(query.payment!=='cash'){

@@ -1,16 +1,15 @@
 """Bounded, on-demand searches for a selected trip. No URL is accepted from the browser."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import os
 import math
 import re
 from threading import Lock
 import time
 import unicodedata
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
-from airlines import PUBLISHERS, collect
-from feeds import CABINS, fetch, flight_rows
+from feeds import CABINS, PROGRAMMES, fetch
 from skyscanner import search as skyscanner_search
 
 
@@ -34,48 +33,156 @@ def route_pages(links, origin, dest):
             yield url
 
 
-def seats_search(origin, dest, departure, sources, key):
+MAX_AGE = 1800
+FLIGHT_NUMBER = re.compile(r"(?=.*[A-Z])[A-Z0-9]{2}[0-9]{1,4}[A-Z]?$")
+
+
+def flight_number(value):
+    number = "".join(str(value or "").upper().split())
+    return number if FLIGHT_NUMBER.fullmatch(number) else None
+
+
+def verification_time(value):
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if when.utcoffset() is None:
+            return None
+        timestamp = int(when.timestamp())
+        return timestamp if -60 <= time.time() - timestamp <= MAX_AGE else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def seat_trip(trip, origin, dest, departure, cabin, travellers):
+    checked = verification_time(trip.get("UpdatedAt"))
+    reported = str(trip.get("Cabin")).replace("_", " ").title()
+    if not checked or ("Premium Economy" if reported=="Premium" else reported)!=cabin:
+        return None
+    seats = trip.get("RemainingSeats")
+    points = trip.get("MileageCost")
+    if type(seats) is not int or seats < travellers or type(points) is not int or points <= 0:
+        return None
+    legs = sorted(trip.get("AvailabilitySegments", []), key=lambda segment: segment.get("Order", 0))
+    numbers = [flight_number(leg.get("FlightNumber")) for leg in legs]
+    if not numbers or not all(numbers):
+        return None
+    if (legs[0].get("OriginAirport") != origin or legs[-1].get("DestinationAirport") != dest
+            or str(legs[0].get("DepartsAt"))[:10] != departure
+            or any(a.get("DestinationAirport") != b.get("OriginAirport") for a,b in zip(legs, legs[1:]))):
+        return None
+    program = trip.get("Source")
+    if program not in PROGRAMMES:
+        return None
+    taxes = trip.get("TotalTaxes")
+    clock = str(legs[0].get("DepartsAt"))[11:13]
+    return dict(kind="flight", origin=origin, destination=dest, date=departure, cabin=cabin,
+                program=program, name=PROGRAMMES[program], points=points, seats=seats,
+                currency=trip.get("TaxesCurrency") or "", fees=taxes/100 if type(taxes) is int and taxes>=0 else None,
+                provider="Seats.aero", verification="seats", flightNumbers=numbers, fetched=checked,
+                checked=datetime.fromtimestamp(checked, timezone.utc).isoformat(),
+                stops=len(legs)-1, duration=trip.get("TotalDuration"), departHour=int(clock) if clock.isdigit() else None)
+
+
+def seats_search(origin, dest, departure, sources, key, cabin, travellers):
     params = dict(origin_airport=origin, destination_airport=dest, start_date=departure,
                   end_date=departure, take=1000, sources=",".join(sources))
     payload = fetch("https://seats.aero/partnerapi/search?" + urlencode(params), key)
-    rows = [row for record in payload["data"] for row in flight_rows(record)
-            if row["date"] == departure and row["origin"] == origin and row["destination"] == dest]
-    return dict(rows=rows, cash=[], partial=bool(payload.get("hasMore") or payload.get("has_more")))
+    letter = next(code for code, label in CABINS.items() if label==cabin)
+    available = [record for record in payload["data"] if record.get(letter+"Available")
+                 and record.get("ID") and record.get("Date")==departure
+                 and record.get("Route", {}).get("OriginAirport")==origin
+                 and record.get("Route", {}).get("DestinationAirport")==dest]
+    rows, failed = [], False
+    for record in available[:8]:
+        try:
+            detail = fetch("https://seats.aero/partnerapi/trips/" + quote(record["ID"], safe="") + "?min_cabin_pct=100", key)
+            trips = detail if isinstance(detail, list) else detail["data"]
+            for trip in trips:
+                row = seat_trip(trip, origin, dest, departure, cabin, travellers)
+                if row:
+                    rows.append(row)
+        except (OSError, TypeError, KeyError, ValueError, AttributeError) as exc:
+            failed = True
+            if getattr(exc, "code", None) in (401,403,429):
+                break
+    return dict(rows=rows, cash=[], partial=bool(failed or len(available)>8 or payload.get("hasMore") or payload.get("has_more")))
 
 
 def cash_search(origin, dest, departure, back, cabin, travellers=1):
     params = dict(engine="google_flights", type=1 if back else 2, currency="GBP", gl="gb", hl="en",
                   departure_id=origin, arrival_id=dest, outbound_date=departure, adults=travellers,
-                  travel_class=list(CABINS.values()).index(cabin) + 1, api_key=os.environ["SERPAPI_KEY"])
+                  travel_class=list(CABINS.values()).index(cabin) + 1, no_cache="true", api_key=os.environ["SERPAPI_KEY"])
     if back:
         params["return_date"] = back
-    payload = fetch("https://serpapi.com/search.json?" + urlencode(params))
-    if payload.get("error"):
-        raise ValueError("Cash search failed")
-    link = (payload.get("search_metadata") or {}).get("google_flights_url") or ""
-    if not link.startswith("https://www.google.com/travel/flights"):
-        link = "https://www.google.com/travel/flights"
-    fares = []
-    for result in payload.get("best_flights", []) + payload.get("other_flights", []):
+    def results(token=None):
+        query = dict(params, departure_token=token) if token else params
+        payload = fetch("https://serpapi.com/search.json?" + urlencode(query))
+        if payload.get("error"):
+            raise ValueError("Cash search failed")
+        link = urlsplit((payload.get("search_metadata") or {}).get("google_flights_url") or "")
+        url = link.geturl() if link.scheme=="https" and link.netloc=="www.google.com" and link.path=="/travel/flights" else "https://www.google.com/travel/flights"
+        return payload.get("best_flights", []) + payload.get("other_flights", []), url
+
+    def itinerary(result, when, starts, ends):
         legs = result.get("flights") or []
-        price = result.get("price")
-        if not legs or type(price) not in (float, int) or not math.isfinite(price) or price <= 0:
-            continue
-        if any(leg.get("travel_class") != cabin for leg in legs):
-            continue
+        numbers = [flight_number(leg.get("flight_number")) for leg in legs]
+        if not numbers or not all(numbers) or any(leg.get("travel_class") != cabin for leg in legs):
+            return None
         start = legs[0].get("departure_airport", {})
         end = legs[-1].get("arrival_airport", {})
-        if start.get("time", "")[:10] != departure or not start.get("id") or not end.get("id"):
-            continue
+        if start.get("time", "")[:10] != when or start.get("id") not in starts or end.get("id") not in ends:
+            return None
+        if any(a.get("arrival_airport", {}).get("id") != b.get("departure_airport", {}).get("id")
+               for a,b in zip(legs, legs[1:])):
+            return None
         clock = re.search(r"[ T](\d{2}):", start.get("time", ""))
-        fares.append(dict(origin=start["id"], destination=end["id"], date=departure, returnDate=back or None,
-                          cabin=cabin, currency="GBP", cash=price, provider="Google Flights via SerpApi",
-                          name=" / ".join(dict.fromkeys(leg.get("airline","Airline") for leg in legs)),
-                          url=link, checked=date.today().isoformat(), fetched=int(time.time()),
-                          travellers=travellers, departHour=int(clock[1]) if clock else None,
-                          stops=None if back else len(legs)-1,
-                          duration=None if back else result.get("total_duration")))
-    return dict(cash=fares, rows=[])
+        return dict(origin=start["id"], destination=end["id"], flightNumbers=numbers, stops=len(legs)-1,
+                    departHour=int(clock[1]) if clock else None, duration=result.get("total_duration"),
+                    name=" / ".join(dict.fromkeys(leg.get("airline","Airline") for leg in legs)))
+
+    def price_of(result):
+        price=result.get("price")
+        return price if type(price) in (float,int) and math.isfinite(price) and price>0 else math.inf
+
+    def fare(outbound, result, link, inbound=None):
+        price=price_of(result)
+        if not math.isfinite(price) or not result.get("booking_token"):
+            return None
+        row=dict(outbound, date=departure, returnDate=back or None, cabin=cabin, currency="GBP", cash=price,
+                 provider="Google Flights via SerpApi", url=link, checked=date.today().isoformat(),
+                 fetched=int(time.time()), travellers=travellers, verification="google-flights")
+        if inbound:
+            row.update(returnFlightNumbers=inbound["flightNumbers"], stops=max(row["stops"], inbound["stops"]),
+                       duration=max(row["duration"], inbound["duration"]) if row["duration"] and inbound["duration"] else None)
+        return row
+
+    outbound_results, link = results()
+    fares, candidates = [], []
+    for result in sorted(outbound_results, key=price_of):
+        outbound = itinerary(result, departure, origin.split(","), dest.split(","))
+        if not outbound:
+            continue
+        if back:
+            if result.get("departure_token"):
+                candidates.append((outbound,result["departure_token"]))
+        else:
+            row=fare(outbound,result,link)
+            if row:
+                fares.append(row)
+    partial = len(candidates)>3
+    for outbound, token in candidates[:3]:
+        try:
+            inbound_results, link = results(token)
+        except (OSError,ValueError):
+            partial=True
+            continue
+        for result in inbound_results:
+            inbound = itinerary(result, back, [outbound["destination"]], [outbound["origin"]])
+            if inbound:
+                row=fare(outbound,result,link,inbound)
+                if row:
+                    fares.append(row)
+    return dict(cash=fares, rows=[], partial=partial)
 
 
 class Search:
@@ -93,7 +200,7 @@ class Search:
             failed = any(page["status"] in ("restricted", "unavailable") for page in value.get("pages", []))
             fetched = int(time.time())
             record = {"value": value, "fetched": fetched,
-                      "expires": fetched + (300 if job[0] is collect else 1800)}
+                      "expires": fetched + MAX_AGE}
         except (OSError, TypeError, ValueError, KeyError, AttributeError, OverflowError):
             failed = True
         finally:
@@ -119,28 +226,8 @@ class Search:
         snapshot = self.feeds.snapshot()
         feeds = snapshot["feeds"]
         places = feeds.get("calendar",{}).get("value",{}).get("places",{})
-        def city(query):
-            for code,p in places.items():
-                if query.upper() == code or query.upper() in p.get("search",[]):
-                    return p["name"]
-            return query
         jobs = {}
         coverage = {}
-        for name, (_, label, _) in PUBLISHERS.items():
-            feed = feeds.get(name, {})
-            value = feed.get("value", {})
-            links = value.get("links", [])
-            fresh = time.time() - feed.get("fetched", 0) <= 172800
-            issues = any(p.get("status") in ("restricted", "unavailable") for p in value.get("pages", []))
-            if fresh:
-                coverage[label] = "Some public pages unavailable" if issues or name in snapshot.get("errors", {}) else "Published fares checked"
-            else:
-                coverage[label] = "Public feed refreshing" if name in snapshot.get("pending", []) else "Public feed unavailable"
-            outbound = list(route_pages(links,city(origin),city(dest)))
-            inbound = list(route_pages(links,city(dest),city(origin))) if back else []
-            urls = tuple(dict.fromkeys(outbound + inbound))
-            if urls:
-                jobs[label] = (collect, name, urls)
         codes = all(re.fullmatch("[A-Z]{3}", s) for s in (origin,dest))
         nearby = params.get("strict") is False
         def airport_list(code):
@@ -160,9 +247,9 @@ class Search:
             suffix = "" if not flex else " · " + outbound
             if params.get("seats") is True and codes and self.feeds.sources.get("seats"):
                 selected = tuple(self.feeds.sources["seats"])
-                jobs["Seats.aero outbound"+suffix] = (seats_search,origin,dest,outbound,selected,self.feeds.key)
+                jobs["Seats.aero outbound"+suffix] = (seats_search,origin,dest,outbound,selected,self.feeds.key,cabin,travellers)
                 if inbound:
-                    jobs["Seats.aero return"+suffix] = (seats_search,dest,origin,inbound,selected,self.feeds.key)
+                    jobs["Seats.aero return"+suffix] = (seats_search,dest,origin,inbound,selected,self.feeds.key,cabin,travellers)
             if params.get("cash") is True and codes:
                 if os.getenv("SERPAPI_KEY"):
                     jobs["Google Flights"+suffix] = (cash_search,airport_list(origin),airport_list(dest),outbound,inbound,cabin,travellers)

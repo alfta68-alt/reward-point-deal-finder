@@ -1,5 +1,5 @@
 """Offline coverage for date-specific searches, scrapers and return fares."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -81,34 +81,34 @@ class SearchTests(TestCase):
         self.addCleanup(self.search.pool.shutdown)
         self.query = dict(origin="LHR", destination="JFK", date=OUT, back=BACK, cabin="Economy")
 
-    @patch("search.collect")
-    def test_overlapping_queries_share_one_provider_request(self, collect):
+    @patch.dict(os.environ, SERPAPI_KEY="example", SKYSCANNER_API_KEY="")
+    @patch("search.cash_search")
+    def test_overlapping_queries_share_one_provider_request(self, cash):
         started, release = Event(), Event()
         def collect_once(*args):
             started.set()
             if not release.wait(5):
                 raise TimeoutError("Test did not release the mock request")
             return {"rows":[], "cash":[]}
-        collect.side_effect = collect_once
+        cash.side_effect = collect_once
+        query=dict(self.query,cash=True)
         with ThreadPoolExecutor(max_workers=2) as callers:
-            first = callers.submit(self.search.run, self.query)
+            first = callers.submit(self.search.run, query)
             try:
                 self.assertTrue(started.wait(5))
-                second = callers.submit(self.search.run, self.query)
+                second = callers.submit(self.search.run, query)
             finally:
                 release.set()
             self.assertEqual(first.result(), second.result())
-        collect.assert_called_once()
-        record = first.result()["results"]["Virgin Atlantic"]
-        self.assertEqual(record["expires"] - record["fetched"], 300)
+        cash.assert_called_once()
+        record = first.result()["results"]["Google Flights"]
+        self.assertEqual(record["expires"] - record["fetched"], 1800)
 
     @patch.dict(os.environ, SERPAPI_KEY="example", SKYSCANNER_API_KEY="example")
     @patch("search.skyscanner_search", return_value=dict(rows=[], cash=[], partial=True))
     @patch("search.cash_search", return_value=dict(rows=[], cash=[]))
-    @patch("search.collect", return_value=dict(rows=[], cash=[]))
-    def test_invokes_all_cash_providers_for_party_and_dates(self, public, google, sky):
+    def test_invokes_all_cash_providers_for_party_and_dates(self, google, sky):
         result = self.search.run(dict(self.query, travellers=3, flex=1, cash=True, strict=False))
-        self.assertEqual(public.call_count, 1)
         self.assertEqual(google.call_count, 3)
         self.assertEqual(sky.call_count, 3)
         self.assertTrue(all(call.args[-1] == 3 for call in google.call_args_list))
@@ -119,12 +119,13 @@ class SearchTests(TestCase):
     @patch("skyscanner.request")
     def test_skyscanner_uses_final_party_quote_and_preserves_seller(self, request, _sleep):
         departure = date.fromisoformat(OUT)
-        leg = dict(originPlaceId="A", destinationPlaceId="B", durationInMinutes=440, stopCount=0,
+        leg = dict(originPlaceId="A", destinationPlaceId="B", durationInMinutes=440, stopCount=0, segmentIds=["s"],
                    departureDateTime=dict(year=departure.year, month=departure.month, day=departure.day, hour=10))
         offer = dict(price=dict(amount="235600", unit="PRICE_UNIT_MILLI"),
                      items=[dict(agentId="C", deepLink="https://seller.example/flight")])
         result = dict(places={"A": {"iata": "LHR"}, "B": {"iata": "JFK"}}, legs={"1": leg},
                       agents={"C": {"name": "Example Seller"}},
+                      segments={"s":{"marketingFlightNumber":"BA117"}},
                       itineraries={"id": dict(legIds=["1"], pricingOptions=[offer, dict(offer, items=offer["items"]*2)])})
         request.side_effect = [dict(sessionToken="abc", status="RESULT_STATUS_INCOMPLETE"),
                                dict(status="RESULT_STATUS_COMPLETE", content=dict(results=result))]
@@ -133,19 +134,29 @@ class SearchTests(TestCase):
         self.assertEqual((row["cash"], row["travellers"], row["stops"], row["departHour"]), (235.60, 3, 0, 10))
         self.assertEqual(row["url"], "https://seller.example/flight")
         self.assertEqual(row["seller"], "Example Seller")
+        self.assertEqual(row["flightNumbers"], ["BA117"])
         self.assertFalse(fares["partial"])
         self.assertEqual(request.call_args_list[0].args[1]["query"]["adults"], 3)
         self.assertEqual(request.call_args.args, ("poll/abc",))
+        request.side_effect = None
+        request.return_value = dict(status="RESULT_STATUS_INCOMPLETE", content=dict(results=result))
+        self.assertEqual(skyscanner.search("LHR", "JFK", OUT, None, "Economy", 3)["cash"], [])
 
     @patch("search.fetch")
     def test_seats_request_and_date_filter(self, get):
-        flight = dict(Route=dict(OriginAirport="LHR", DestinationAirport="JFK"), Source="qatar",
+        flight = dict(ID="availability", Route=dict(OriginAirport="LHR", DestinationAirport="JFK"), Source="qatar",
                       Date=OUT, YAvailable=True, YMileageCost=23000)
-        get.return_value = dict(data=[flight, dict(flight, Date=BACK)], hasMore=True)
-        result = search.seats_search("LHR", "JFK", OUT, ["qatar", "delta"], "example")
+        trip = dict(Source="qatar", Cabin="economy", RemainingSeats=2, MileageCost=23000,
+                    UpdatedAt=datetime.now(timezone.utc).isoformat(),
+                    AvailabilitySegments=[dict(FlightNumber="BA117", OriginAirport="LHR", DestinationAirport="JFK",
+                                               DepartsAt=OUT+"T08:00:00Z")])
+        get.side_effect = [dict(data=[flight, dict(flight, Date=BACK)], hasMore=True),
+                           dict(data=[trip,dict(trip,RemainingSeats=0),dict(trip,UpdatedAt="2020-01-01T00:00:00Z")])]
+        result = search.seats_search("LHR", "JFK", OUT, ["qatar", "delta"], "example", "Economy", 2)
         self.assertEqual([r["date"] for r in result["rows"]], [OUT])
         self.assertTrue(result["partial"])
-        url, key = get.call_args.args
+        self.assertEqual(result["rows"][0]["flightNumbers"], ["BA117"])
+        url, key = get.call_args_list[0].args
         params = parse_qs(urlsplit(url).query)
         self.assertEqual((key, params["start_date"], params["end_date"], params["sources"]),
                          ("example", [OUT], [OUT], ["qatar,delta"]))
@@ -154,33 +165,36 @@ class SearchTests(TestCase):
     @patch("search.fetch")
     def test_cash_matching_and_cabin(self, get):
         leg = dict(departure_airport=dict(id="LHR", time=OUT+" 11:45"),
-                   arrival_airport=dict(id="JFK"), travel_class="Business", airline="Carrier")
+                   arrival_airport=dict(id="JFK"), travel_class="Business", airline="Carrier", flight_number="BA117")
+        inbound=dict(leg,departure_airport=dict(id="JFK",time=BACK+" 08:00"),
+                     arrival_airport=dict(id="LHR"),flight_number="BA178")
         link = "https://www.google.com/travel/flights?tfs=sample"
-        get.return_value = dict(search_metadata={"google_flights_url": link}, best_flights=[dict(price=450, flights=[leg])],
-                                other_flights=[dict(price=320, flights=[dict(leg, travel_class="Economy")]),
-                                               dict(price=1, flights=[dict(leg, departure_airport=dict(id="LHR", time=BACK))])])
+        get.side_effect = [dict(best_flights=[dict(price=450, flights=[leg], departure_token="selected")]),
+                           dict(search_metadata={"google_flights_url": link},
+                                best_flights=[dict(price=510, flights=[inbound], booking_token="book")],
+                                other_flights=[dict(price=1, flights=[inbound])])]
         result = search.cash_search("LHR", "JFK", OUT, BACK, "Business")
         row, = result["cash"]
-        self.assertEqual((row["cash"], row["returnDate"]), (450, BACK))
+        self.assertEqual((row["cash"], row["returnDate"],row["returnFlightNumbers"]), (510, BACK, ["BA178"]))
         self.assertEqual(row["url"], link)
         params = parse_qs(urlsplit(get.call_args.args[0]).query)
         self.assertEqual((params["return_date"], params["travel_class"]), ([BACK], ["3"]))
-        search.cash_search("LHR", "JFK", OUT, "", "Business")
+        self.assertEqual(params["departure_token"], ["selected"])
+        get.side_effect=None
+        get.return_value=dict(best_flights=[dict(price=450, flights=[leg])])
+        self.assertEqual(search.cash_search("LHR", "JFK", OUT, "", "Business")["cash"], [])
         params = parse_qs(urlsplit(get.call_args.args[0]).query)
         self.assertNotIn("return_date", params)
         self.assertEqual(params["type"], ["2"])
 
-    @patch.dict(os.environ, SERPAPI_KEY="example")
+    @patch.dict(os.environ, SERPAPI_KEY="example", SKYSCANNER_API_KEY="")
     @patch("search.cash_search", side_effect=ValueError("unavailable"))
     @patch("search.seats_search", return_value=dict(rows=[], cash=[]))
-    @patch("search.collect", return_value=dict(rows=[], cash=[]))
-    def test_public_only_by_default_and_cached_route(self, public, seats, cash):
-        self.search.run(self.query)
-        public.assert_called_once_with("virgin", (ROUTE,))
+    def test_does_not_list_route_only_public_data(self, seats, cash):
+        self.assertEqual(self.search.run(self.query)["results"], {})
         seats.assert_not_called()
         cash.assert_not_called()
         result = self.search.run(dict(self.query, seats=True, cash=True))
-        self.assertEqual(public.call_count, 1)
         self.assertEqual(seats.call_count, 2)
         self.assertEqual(result["errors"], ["Google Flights"])
         self.assertIn("Seats.aero return", result["results"])

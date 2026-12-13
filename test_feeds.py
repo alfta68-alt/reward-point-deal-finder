@@ -121,12 +121,12 @@ class LocalTests(TestCase):
             provider.sources = {"seats": ["example"]}
             now = 100000
             provider.data = {source: {"fetched": now - 240} for source in (*feeds.PUBLIC, "seats")}
-            provider.errors["airindia"] = "HTTP 429"
-            provider.errors["tap"] = "Could not read source"
+            provider.errors["rates"] = "HTTP 429"
+            provider.errors["bonuses"] = "Could not read source"
             with patch("feeds.time.time", return_value=now), patch.object(provider.pool, "submit", Mock()):
-                self.assertEqual(provider.snapshot()["pending"], ["tap"])
+                self.assertEqual(provider.snapshot()["pending"], ["bonuses"])
             with patch("feeds.time.time", return_value=now + 61), patch.object(provider.pool, "submit", Mock()):
-                expected = sorted((set(feeds.PUBLIC)-{"airindia"})|{"tap"})
+                expected = ["bonuses","calendar"]
                 self.assertEqual(provider.snapshot(force=True)["pending"],expected)
 
     def test_csv(self):

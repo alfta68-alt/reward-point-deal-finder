@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 import json
 import os
+import re
 import time
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
@@ -38,6 +39,7 @@ def assessment(data):
 def parse_fares(results, departure, back, cabin, travellers, origin, dest):
     places, flights = results.get("places", {}), results.get("legs", {})
     carriers, agents = results.get("carriers", {}), results.get("agents", {})
+    segments = results.get("segments", {})
 
     def airport(leg, side):
         return places.get(leg.get(side + "PlaceId"), {}).get("iata")
@@ -56,7 +58,23 @@ def parse_fares(results, departure, back, cabin, travellers, origin, dest):
         if flight_date(legs[0]) != departure or (back and flight_date(legs[1]) != back):
             continue
         start, end = airport(legs[0], "origin"), airport(legs[0], "destination")
-        if not start or not end:
+        if not start or not end or (back and (airport(legs[1], "origin"), airport(legs[1], "destination"))!=(end,start)):
+            continue
+        numbers=[]
+        for leg in legs:
+            direction=[]
+            for segment_id in leg.get("segmentIds", []):
+                segment=segments.get(segment_id, {})
+                carrier=carriers.get(segment.get("marketingCarrierId"), {}).get("iata") or ""
+                flight=str(segment.get("marketingFlightNumber") or "").strip().upper()
+                if re.fullmatch(r"[A-Z0-9]{2}[0-9]{1,4}[A-Z]?", flight) and not flight.isdigit():
+                    direction.append(flight)
+                elif re.fullmatch(r"[A-Z0-9]{2}", carrier) and re.fullmatch(r"[0-9]{1,4}[A-Z]?", flight):
+                    direction.append(carrier+flight)
+            if not direction or len(direction)!=len(leg.get("segmentIds", [])):
+                break
+            numbers.append(direction)
+        if len(numbers)!=len(legs):
             continue
         durations = [leg.get("durationInMinutes") for leg in legs]
         stops = [leg.get("stopCount") for leg in legs]
@@ -66,7 +84,8 @@ def parse_fares(results, departure, back, cabin, travellers, origin, dest):
                               for leg in legs for code in leg.get("marketingCarrierIds", []))
         for offer in itinerary.get("pricingOptions", []):
             items = offer.get("items") or []
-            if len(items) != 1:
+            if len(items) != 1 or offer.get("price", {}).get("updateStatus") in (
+                    "PRICE_UPDATE_STATUS_UNAVAILABLE", "PRICE_UPDATE_STATUS_FAILED"):
                 continue  # Each displayed price needs one link covering the full trip.
             price = money(offer.get("price"))
             url = items[0].get("deepLink") or ""
@@ -82,7 +101,8 @@ def parse_fares(results, departure, back, cabin, travellers, origin, dest):
                        provider="Skyscanner", name=" / ".join(filter(None, names)) or "Flight",
                        seller=agents.get(items[0].get("agentId"), {}).get("name") or "Skyscanner seller",
                        sellerLink=True, url=url, checked=date.today().isoformat(),
-                       fetched=int(time.time()),
+                       fetched=int(time.time()), verification="skyscanner",
+                       flightNumbers=numbers[0], returnFlightNumbers=numbers[1] if back else [],
                        stops=max(stops) if all(isinstance(n, int) for n in stops) else None,
                        duration=max(durations) if all(isinstance(n, int) for n in durations) else None,
                        departHour=hour, checkedBagIncluded=baggage_status in ("INCLUDED", "FREE"),
@@ -122,5 +142,5 @@ def search(origin, dest, departure, back, cabin, travellers=1, nearby=False):
         time.sleep(0.8)
         response = request("poll/" + quote(token, safe=""))
     partial = response.get("status") != "RESULT_STATUS_COMPLETE"
-    fares = list(parse_fares(results, departure, back, cabin, travellers, origin, dest))
+    fares = [] if partial else list(parse_fares(results, departure, back, cabin, travellers, origin, dest))
     return dict(rows=[], cash=fares, partial=partial)

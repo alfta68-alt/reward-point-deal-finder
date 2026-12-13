@@ -52,6 +52,11 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/data":
             state = self.server.feeds.snapshot(self.headers.get("X-Refresh") == "yes")
+            state["feeds"] = {name: feed for name, feed in state["feeds"].items()
+                              if name in ("calendar", "rates", "bonuses", "rooms")}
+            state["publishers"] = {}
+            state.pop("imports", None)
+            state.pop("cash", None)
             return self.reply(json.dumps(state, separators=(",", ":")).encode(), "application/json")
         target = (WEB / (path[1:] or "index.html")).resolve()
         if not target.is_relative_to(WEB) or not target.is_file():

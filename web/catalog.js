@@ -2,8 +2,6 @@
 export const BA = 'https://www.britishairways.com/content/the-british-airways-club/avios/spending-avios/reward-flights'
 export const AMEX = 'https://www.americanexpress.com/en-gb/rewards/membership-rewards/travel/all'
 export const COMBINE = 'https://www.britishairways.com/content/the-british-airways-club/avios/combine-avios'
-export const CHART = 'https://awardtravelfinder.com/award-charts/british-airways/'
-export const FARES = 'https://www.britishairways.com/travel/low-price-finder/public/en_gb'
 export const REWARD = 'https://github.com/intUnderflow/rewardflights'
 export const PROMOS = 'https://awardtravelfinder.com/docs/api/offers'
 export const CABINS = ['Economy','Premium Economy','Business','First']
@@ -36,27 +34,3 @@ export const partners = [
   avios:i<3 || i>=17
 }))
 export const byId = Object.fromEntries(partners.map(p=>[p.id,p]))
-
-// One-way, London-origin BA guide. Each triple is off-peak, peak and indicative fees in GBP.
-// Only show a range if the cabin and route have a published reference.
-const bands = [
-  ['ABZ AMS BER CPH DUB MIL PAR PRG', [10000,10750,2.5],null,[16500,18000,20]],
-  ['BCN LIS MAD OSL ROM VIE', [13000,14000,2.5],null,[22000,24500,20]],
-  ['ATH IST RAK', [15000,16750,2.5],null,[26750,30000,20]],
-  ['CAI TLV',[15000,16750,51],null,[26750,30000,125]],
-  ['ABV',[24750,30250,60],[41250,52250,130],[77000,88000,175]],
-  ['AUH ACC BOS CHI DOH DXB LOS NYC YTO WAS',[27500,33000,75],[46750,66000,205],[88000,99000,249.5]],
-  ['ANU ATL BGI CUN CPT DEL JNB LAX MLE MEX MIA BOM NBO SFO',[33000,38500,95],[52250,74250,230],[99000,110000,299.5]],
-  ['BKK HKG MRU SHA SAO TYO',[38500,44000,120],[55000,85250,255],[110000,121000,349.5]],
-  ['BUE KUL SIN',[44000,49500,145],[60500,88000,280],[121000,132000,385]],
-  ['SYD',[55000,60500,170],[88000,126500,305],[159500,187000,449.5]]
-]
-export const chart = {}
-for (const [codes,...prices] of bands) for (const code of codes.split(' ')) chart[code] = prices
-// Public BA low-fare finder route benchmarks observed on 12 December 2026.
-// Business fares are returns. Short-haul economy prices are each-way on a return.
-export const fareDate = '2026-12-12'
-export const references = {
-  Business:{ATL:2613,BOS:2746,CHI:3326,LAX:3483,MIA:3293,NYC:3029,SFO:2877,YTO:2778,WAS:2586},
-  Economy:{AMS:148,BCN:106,CPH:126,DUB:86,MAD:80,MIL:118,PAR:122}
-}
