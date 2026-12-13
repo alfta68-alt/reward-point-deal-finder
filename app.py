@@ -4,6 +4,7 @@ import errno
 import gzip
 import json
 import mimetypes
+import socket
 import threading
 import webbrowser
 from http.client import HTTPConnection, HTTPException
@@ -14,6 +15,16 @@ from feeds import Feeds, ROOT
 from search import Search
 
 WEB = ROOT / "web"
+
+
+class PointPilotServer(ThreadingHTTPServer):
+    # Windows SO_REUSEADDR can let a second server take over the same port.
+    allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
+
+    def server_bind(self):
+        if not self.allow_reuse_address:
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -88,16 +99,23 @@ def main():
     args.add_argument("--offline", action="store_true", help="Use local reference data and unexpired browser results")
     args.add_argument("--reuse", action="store_true", help="Open the existing local PointPilot instance if it is running")
     options = args.parse_args()
+    def open_existing():
+        if not (options.reuse and not options.offline and pointpilot_running(options.port)):
+            return False
+        url = f"http://127.0.0.1:{options.port}/"
+        print(f"PointPilot is already running at {url}", flush=True)
+        if not options.no_browser:
+            webbrowser.open(url)
+        return True
+
+    if open_existing():
+        return
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", options.port), Handler)
+        server = PointPilotServer(("127.0.0.1", options.port), Handler)
     except OSError as exc:
-        if exc.errno != errno.EADDRINUSE and getattr(exc, "winerror", None) != 10048:
+        if exc.errno != errno.EADDRINUSE and getattr(exc, "winerror", None) not in (10013, 10048):
             raise
-        if options.reuse and not options.offline and pointpilot_running(options.port):
-            url = f"http://127.0.0.1:{options.port}/"
-            print(f"PointPilot is already running at {url}", flush=True)
-            if not options.no_browser:
-                webbrowser.open(url)
+        if open_existing():
             return
         args.exit(1, f"Port {options.port} is in use. Choose a different port with --port.\n")
     with server:
