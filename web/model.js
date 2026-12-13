@@ -5,6 +5,7 @@ export const asDate = ms => new Date(ms).toISOString().slice(0,10)
 export const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London'}).format(new Date())
 export const norm = text => String(text??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
 export const age = date => (Date.parse(today()) - Date.parse(date?.slice(0,10))) / day
+export const freshSearch = entry => Date.now()/1000 < (entry.expires ?? entry.fetched + 1800)
 export const keyFor = row => [row.origin,row.destination,row.program,row.provider].join('|')
 
 export function cheapestCash(fares, total=o=>o.cash) {
@@ -76,9 +77,14 @@ export function loadInventory(input, searches={}) {
   }
   const publisherFeeds=Object.keys(input.publishers||{}).map(k=>input.feeds[k])
     .filter(feed=>feed && Date.now()/1000-feed.fetched<=172800)
-  const publicData=[...publisherFeeds,...Object.values(searches).filter(f=>Date.now()/1000-f.fetched<1800)]
-  const published=publicData.flatMap(f=>[...f.value.rows,...f.value.cash])
-  const rows = [...published,...(seats?.value.rows||[]),...(rooms?.value.rows||[]),...(input.imports||[])]
+  const exactData=Object.values(searches).filter(freshSearch)
+  const checkedPages=new Set(exactData.flatMap(f=>f.value.pages||[])
+    .filter(p=>['checked','no dated fares'].includes(p.status)).map(p=>p.url))
+  const rowsFrom=feed=>[...feed.value.rows,...feed.value.cash].map(row=>({...row,snapshotFetched:feed.fetched}))
+  const published=[...publisherFeeds.flatMap(rowsFrom).filter(row=>!checkedPages.has(row.url)),
+    ...exactData.flatMap(rowsFrom)]
+  const currentSeats=seats?.value.rows.filter(row=>!row.checked || age(row.checked)<=7)||[]
+  const rows = [...published,...currentSeats,...(rooms?.value.rows||[]),...(input.imports||[])]
   const cities={LHR:'London',MAN:'Manchester',GLA:'Glasgow',EDI:'Edinburgh',FNC:'Funchal',LIS:'Lisbon'}
   for(const r of published) {
     if(r.city && r.city!==r.destination) cities[r.destination]=r.city

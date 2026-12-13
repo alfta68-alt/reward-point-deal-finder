@@ -3,7 +3,7 @@ import {compareTrips,suggestions,travelDates,cashTotal} from './compare.js'
 import {makePlanner} from './budget.js'
 import {flightLinks,secureUrl} from './booking.js'
 import {partners, byId, CABINS, AMEX, COMBINE, REWARD, CHART, FARES, PROMOS, fareDate} from './catalog.js'
-import {asDate, today, day, loadInventory, filterRoutes, conversions, activeBonuses, amexCost, offers, fareSortPrice} from './model.js'
+import {asDate, today, day, loadInventory, filterRoutes, conversions, activeBonuses, amexCost, offers, fareSortPrice, freshSearch} from './model.js'
 
 const photos = ["NYC","TYO","DXB","SIN","PAR","SYD","LAX","HKG","ROM","AMS","BCN","SFO","CPT","BKK","MAD","LIS","YTO","ATH","PRG","WAS","BER","LON"]
 const $=id=>document.getElementById(id)
@@ -45,6 +45,17 @@ function persist(){
 let input, inventory={routes:[],places:{},hotels:[]}, bonus=[], visible=[], page=12, tab='flights'
 let filters={payment:'both'}, sort='popular', layout='grid', valueType='', amount=10000, wallet='amex', category=''
 let busy=false, offlineError=false, modalRoute, month, selectedDate
+const REFRESH_MS=60000, PUBLIC_TRIP_MS=300000
+let queuedRefresh=false, lastRefresh=0, renderedSnapshot=''
+function sessionValue(key){
+  try{return JSON.parse(sessionStorage.getItem(key))}catch{return null}
+}
+function saveSession(key,value){
+  try{sessionStorage.setItem(key,JSON.stringify(value))}catch{}
+}
+function saveFlightView(){
+  saveSession('pointpilot-flights',{filters,sort,layout})
+}
 const city=code=>inventory.places[code]?.name || code
 const country=code=>inventory.places[code]?.country || ''
 const name=id=>byId[id]?.name || input?.programs[id] || id
@@ -121,35 +132,52 @@ function updateAlerts(){
   $('indicator').textContent=n||''
 }
 async function refresh(force=false){
-  if (busy) return
+  if (busy){queuedRefresh ||= force;return}
   busy=true
-  document.querySelector('[data-act=refresh]').classList.add('spin')
+  const refreshButton=document.querySelector('[data-act=refresh]')
+  refreshButton.classList.add('spin')
+  refreshButton.setAttribute('aria-busy','true')
   try {
     do {
-      const response=await fetch('/api/data',{headers:force?{'X-Refresh':'yes'}:{}})
+      const response=await fetch('/api/data',{cache:'no-store',signal:AbortSignal.timeout(12000),
+        headers:force?{'X-Refresh':'yes'}:{}})
       if (!response.ok) throw new Error(response.status)
       const payload=await response.json()
-      const data=loadInventory(payload)
+      const now=Date.now()/1000
+      const feedDates=Object.entries(payload.feeds).map(([name,value])=>[name,value.fetched,
+        now-value.fetched<=(name==='bonuses'?86400:172800)])
+      const snapshot=JSON.stringify([today(),payload.pending,payload.errors,payload.imports,payload.cash,
+        feedDates,
+        Object.keys(routeData).filter(key=>freshSearch(routeData[key])),payload.offline,payload.searchCash])
+      const changed=offlineError || snapshot!==renderedSnapshot
+      lastRefresh=Date.now()
       input=payload
-      inventory=data
-      bonus=activeBonuses(input.feeds.bonuses)
       offlineError=false
-      $('cities').innerHTML=Object.entries(inventory.places).sort((a,b)=>a[1].name.localeCompare(b[1].name))
-        .map(([code,p])=>opt(p.name,code+' · '+(p.country||''))).join('')
+      if(changed){
+        renderedSnapshot=snapshot
+        inventory=loadInventory(input)
+        bonus=activeBonuses(input.feeds.bonuses)
+        $('cities').innerHTML=Object.entries(inventory.places).sort((a,b)=>a[1].name.localeCompare(b[1].name))
+          .map(([code,p])=>opt(p.name,code+' · '+(p.country||''))).join('')
+      }
       updateAlerts()
       updateTravelAlerts()
-      render()
+      if(changed || tab==='alerts')render()
       if (!input.pending.length) break
       force=false
       await new Promise(r=>setTimeout(r,1300))
     } while (true)
+    if(tab==='compare' && comparisonSubmitted && !isScanning && Date.now()-lastPublicCheck>=PUBLIC_TRIP_MS &&
+        trip?.date>=today())runSearch({publicOnly:true})
   } catch(e) {
     console.error(e)
     offlineError=true
     render()
   } finally {
     busy=false
-    document.querySelector('[data-act=refresh]').classList.remove('spin')
+    refreshButton.classList.remove('spin')
+    refreshButton.removeAttribute('aria-busy')
+    if(queuedRefresh){queuedRefresh=false;refresh(true)}
   }
 }
 
@@ -174,18 +202,28 @@ function render(){
   $('hero').classList.toggle('compact',tab!=='flights')
   $('bar').hidden=tab!=='flights'
   const outdated=cal() && Date.now()/1000-cal().t>172800
-  const label=input?.pending.length?'Refreshing sources…':input?.offline?'Offline mode':cal()?'Calendar · '+stamp(cal().t):'Data sources'
+  const newest=Math.max(0,...Object.entries(input?.feeds||{}).filter(([k])=>k==='calendar'||input.publishers?.[k])
+    .map(([,v])=>v.fetched))
+  const label=input?.pending.length?'Refreshing sources…':input?.offline?'Offline mode':
+    newest?'Flight feeds updated · '+stamp(newest):'Data sources'
   $('status').innerHTML=`<i class="${outdated||!cal()?'warn':''}"></i>${esc(label)} ${icon('info',14)}`
-  const errors=Object.keys(input?.errors||{}).filter(k=>!input?.publishers[k])
+  const failures=Object.keys(input?.errors||{})
+  const errors=failures.filter(k=>!input?.publishers[k])
+  const airlineErrors=failures.length-errors.length
   const warnings=[
     offlineError?'Local server unavailable. Restart PointPilot to reconnect.':'',
     errors.length?'Could not refresh '+errors.join(', ')+'. Showing any saved data.':'',
+    airlineErrors && tab!=='compare'?airlineErrors+' airline feed'+(airlineErrors===1?' could':'s could')+' not refresh.':'',
     outdated?'Calendar snapshot is over 48 hours old. Confirm dates directly.':''
   ].filter(Boolean)
   $('banner').innerHTML=warnings.length?`<div class="notice warnbox">${esc(warnings.join(' '))} ${button('sources','Details','','text')}</div>`:''
-  $('tools').innerHTML=''
+  $('tools').replaceChildren()
   $('compareSearch').hidden=tab!=='compare'
   $('budget').hidden=!['flights','compare','value'].includes(tab)
+  if(!input && !offlineError){
+    $('results').innerHTML=empty('Loading flight data…','Checking saved fares and available sources.')
+    return
+  }
   if (tab==='compare') return renderCompare()
   if (tab==='alerts') return renderAlerts()
   if (tab==='value') return renderValue()
@@ -194,7 +232,12 @@ function render(){
 
 let trip, routeData={}, isScanning=false, searchIssue='', listSize=10, scanId=0, coverage={}
 let tripGroups=[], otherDates=[], calendarDays=[], activeDeparture
+let comparisonSubmitted=false, lastPublicCheck=0
 const manualCash={}
+function saveComparison(){
+  saveSession('pointpilot-compare',{trip,activeDeparture,comparisonSubmitted,lastPublicCheck,coverage,searchIssue})
+  saveSession('pointpilot-route-data',Object.fromEntries(Object.entries(routeData).filter(([,entry])=>freshSearch(entry))))
+}
 function travelKey(q){
   return JSON.stringify([q.origin.toUpperCase(),q.destination.toUpperCase(),q.date,q.back,q.cabin,
     q.travellers,q.flex,q.strict,q.stops,q.duration,q.time,q.rules,q.bags,q.seatCost])
@@ -219,7 +262,7 @@ function updateTravelAlerts(checked=false){
   const current=key?summarizeTrip(trip,Object.keys(routeData).length?loadInventory(input,routeData):inventory):null
   if(current?.best && trip.origin && trip.destination && trip.payment!=='points'){
     const {row,total,estimated}=current.best
-    const at=row.fetched||Math.round(Date.now()/1000)
+    const at=row.fetched||row.snapshotFetched||Math.round(Date.now()/1000)
     const latest=saved.priceHistory[key]||[]
     if(!latest.length || latest[0].total!==total || latest[0].provider!==row.provider || at-latest[0].at>=1800){
       saved.priceHistory[key]=[{date:row.date,at,total,estimated,provider:row.provider},...latest].slice(0,20)
@@ -228,16 +271,22 @@ function updateTravelAlerts(checked=false){
     }
   }
   for(const watch of saved.fareAlerts){
+    if(!travelDates(watch.query).length){
+      watch.hit=false
+      watch.status='Travel dates passed'
+      continue
+    }
     const same=key===travelKey(watch.query)
     const {best,award}=same?current:summarizeTrip(watch.query,inventory)
     const cashHit=watch.target>0 && best && best.total<=watch.target
     const awardHit=watch.award && award
-    if(same || cashHit || awardHit || !watch.at || !watch.checkedLive){
+    if(same || cashHit || awardHit || !watch.at || !watch.checkedLive || Date.now()/1000-watch.at>=1800){
       watch.hit=!!(cashHit||awardHit)
       watch.status=[best?(best.estimated?'Est. ':'')+gbp(best.total)+' cash':'No matching cash quote',
         watch.award?(award?'Reward option found':'No matching award'):''].filter(Boolean).join(' · ')
       watch.at=Math.round(Date.now()/1000)
-      watch.checkedLive=same && Object.keys(routeData).length>0
+      watch.checkedLive=same && Object.entries(routeData)
+        .some(([label,record])=>/^(Google Flights|Seats\.aero|Skyscanner)/.test(label) && freshSearch(record))
     }
   }
   if(key || saved.fareAlerts.length)persist()
@@ -256,9 +305,12 @@ function setTrip(o){
   activeDeparture=trip.date
   routeData={}
   coverage={}
+  comparisonSubmitted=false
+  lastPublicCheck=0
   searchIssue=''
   listSize=10
   $('compareSearch').replaceChildren()
+  saveComparison()
 }
 function drawCompareForm(){
   const form=$('compareSearch')
@@ -316,31 +368,40 @@ function drawCompareForm(){
     runSearch()
   }
 }
-async function runSearch(){
+async function runSearch({publicOnly=false}={}){
   const id=++scanId
   const q=trip
-  searchIssue=''
-  coverage={}
-  listSize=10
-  routeData={}
+  comparisonSubmitted=true
+  lastPublicCheck=Date.now()
+  if(!publicOnly){
+    searchIssue=''
+    coverage={}
+    listSize=10
+    routeData={}
+  }
+  saveComparison()
   isScanning=!!(input&&!input.offline&&q.origin&&q.destination)
   if(tab==='compare')renderCompare()
   if(!isScanning){updateTravelAlerts(true);return}
   try{
-    const payload={...q,seats:!!q.seats && q.payment!=='cash',cash:q.payment!=='points'}
+    const payload={...q,seats:!publicOnly && !!q.seats && q.payment!=='cash',cash:!publicOnly && q.payment!=='points'}
     const res=await fetch('/api/compare',{method:'POST',headers:{'Content-Type':'application/json','X-PointPilot':'compare'},body:JSON.stringify(payload)})
     if(!res.ok)throw new Error(res.status)
     const result=await res.json()
     if(id!==scanId)return
-    routeData=result.results
+    if(publicOnly){
+      const paid=Object.entries(routeData).filter(([label,entry])=>/^(Google Flights|Seats\.aero|Skyscanner)/.test(label) && freshSearch(entry))
+      routeData={...Object.fromEntries(paid),...result.results}
+    }else routeData=result.results
     coverage=result.coverage||{}
-    if(result.errors.length)searchIssue='Could not check '+result.errors.join(', ')+'. Other results are still shown.'
+    searchIssue=result.errors.length?'Could not check '+result.errors.join(', ')+'. Other results are still shown.':''
   }catch{
     if(id===scanId)searchIssue='Could not finish the route scan. Showing the downloaded feeds.'
   }finally{
     if(id===scanId){
       isScanning=false
       updateTravelAlerts(true)
+      saveComparison()
       if(tab==='compare')renderCompare()
     }
   }
@@ -385,7 +446,7 @@ function renderCompare(){
   const src=Object.keys(input.publishers)
   const unavailable=src.filter(k=>input.errors[k]).map(k=>input.publishers[k].name)
   const checked=src.filter(k=>input.feeds[k]&&Date.now()/1000-input.feeds[k].fetched<=172800).length
-  const scan=Object.entries(routeData).filter(([,f])=>Date.now()/1000-f.fetched<1800)
+  const scan=Object.entries(routeData).filter(([,f])=>freshSearch(f))
   const extra=scan.flatMap(([,f])=>f.value.pages||[])
   const status=[
     isScanning?'Checking configured sources…':input.pending.length?'Updating feeds…':'',
@@ -417,7 +478,7 @@ function renderCompare(){
     <p class="compare-note">${q.strict?'Airport codes must match.':'Nearby airports are grouped by city where supported.'} Prices cover the party. Estimates use advertised per-person prices or your extras allowance. Missing baggage, seat or fare conditions can affect the final price.</p>
     ${prices.length?`<details class="scan price-history"><summary>Price history · ${prices.length} observation${prices.length===1?'':'s'}</summary>
       <ul>${prices.map(p=>`<li>${stamp(p.at)} · ${p.estimated?'Est. ':''}${gbp(p.total)} · ${esc(p.provider)} · ${when(p.date)}</li>`).join('')}</ul></details>`:''}`
-  if($('rankby'))$('rankby').onchange=e=>{trip.rank=e.target.value;renderCompare()}
+  if($('rankby'))$('rankby').onchange=e=>{trip.rank=e.target.value;saveComparison();renderCompare()}
   $('results').innerHTML=`${tripGroups.slice(0,listSize).map(compareGroup).join('')||
     empty(isScanning?'Checking sources…':'No matching flights','Try another date, cabin or set of filters. Some sources omit flight details.')}
     ${listSize<tripGroups.length?button('moreTrips','Show more routes','plus'):''}
@@ -436,7 +497,7 @@ function compareGroup(g,i){
     <span>${esc(fare.name)}${fare.seller?' · '+esc(fare.seller):''}</span>
     <small>${esc([fare.origin+' → '+fare.destination,fare.stops===0?'Direct':fare.stops>0?fare.stops+' stop(s) max':null,
       fare.duration?Math.floor(fare.duration/60)+'h '+fare.duration%60+'m max':null,fare.provider,
-      fare.fetched?'Checked '+stamp(fare.fetched):fare.checked?'Published '+when(fare.checked):null].filter(Boolean).join(' · '))}</small>
+      fare.fetched||fare.snapshotFetched?'Checked '+stamp(fare.fetched||fare.snapshotFetched):fare.checked?'Observed '+when(fare.checked):null].filter(Boolean).join(' · '))}</small>
     ${total.extras?`<small>${gbp(total.fare)} fare + ${gbp(total.extras)} estimated extras</small>`:''}
     <small>Checked bag ${fare.checkedBagIncluded?'included':fare.checkedBagFee!=null?gbp(fare.checkedBagFee)+' quoted':'details at seller'} · ${fare.refund&&fare.refund!=='UNKNOWN'?'Refund '+esc(fare.refund.toLowerCase().replaceAll('_',' ')):'Refund terms at seller'}</small>
     ${booking(fare,null,true)}</div></div>`:''
@@ -454,7 +515,7 @@ function compareGroup(g,i){
     ${cashPosition===0?cashMarkup:''}
     ${g.awards.length?`<div class="matchrow matchtitles"><span>Programme & source</span><span>Points + fees</span><span>All-Amex cost</span><span>Per point</span><span>Per Amex point</span></div>
       ${g.awards.map((o,index)=>`${index>0&&cashPosition===index?cashMarkup:''}<div class="matchrow">
-        <div><b>${esc(name(o.program))}</b> ${o.guide?'<span class="chip c3">Guide</span>':o===g.best&&g.awards.filter(a=>!a.guide&&a[winner]).length>1?'<span class="chip c0">Best value</span>':''}
+        <div><b>${esc(name(o.program))}</b> ${o.guide?'<span class="chip c3">Guide</span>':(trip.rank==='amex'||trip.rank==='programme')&&o===g.best&&g.awards.filter(a=>!a.guide&&a[winner]).length>1?'<span class="chip c0">Best value</span>':''}
         <small>${esc(o.origin+' → '+o.destination)} · ${o.combined?'Two singles':o.guide?'Estimated price':o.uid?'Personal quote':o.points?'Reported fare':'Availability only'}</small>
         <small>${esc(o.provider)}${o.checked?' · '+when(o.checked):''}${o.operator?' · '+esc(o.operator):''}</small>
         ${booking(o)}</div>
@@ -863,6 +924,7 @@ function useFilters(f){
   filters={payment:'both',...f}
   if (filters.payment==='cash' && ['cost','outlay'].includes(sort)) sort='cash'
   if (filters.payment==='points' && sort==='cash') sort='popular'
+  saveFlightView()
   for (const k of ['origin','destination','cabin']) $(k).value=filters[k]||''
   page=12
   if(tab!=='flights') location.hash='flights'
@@ -941,7 +1003,7 @@ function act(action,id){
       location.hash='compare'
       break
     }
-    case 'fareDay':activeDeparture=id;listSize=10;renderCompare();break
+    case 'fareDay':activeDeparture=id;listSize=10;saveComparison();renderCompare();break
     case 'fareWatch':fareWatch();break
     case 'deleteFareWatch':saved.fareAlerts.splice(+id,1);persist();updateAlerts();renderAlerts();break
     case 'checkFareWatch':{
@@ -977,7 +1039,7 @@ function act(action,id){
     case 'more':page+=24;render();break
     case 'home':location.hash='flights';break
     case 'grid':
-    case 'list':layout=action;renderFlights();break
+    case 'list':layout=action;saveFlightView();renderFlights();break
     case 'save':
       if(stored(id)) saved.bookmarks=saved.bookmarks.filter(k=>k!==id)
       else saved.bookmarks.push(id)
@@ -1034,8 +1096,8 @@ document.addEventListener('click',e=>{
 })
 document.addEventListener('change',({target:t})=>{
   switch(t.id){
-    case 'cabin':filters.cabin=t.value;page=12;renderFlights();break
-    case 'sort':sort=t.value;page=12;renderFlights();break
+    case 'cabin':filters.cabin=t.value;page=12;saveFlightView();renderFlights();break
+    case 'sort':sort=t.value;page=12;saveFlightView();renderFlights();break
     case 'payment':useFilters({...filters,payment:t.value});$('payment')?.focus();break
     case 'month':changeMonth(t.value);break
     case 'type':valueType=t.value;page=12;renderValue();break
@@ -1046,6 +1108,7 @@ document.addEventListener('change',({target:t})=>{
 document.addEventListener('input',({target:t})=>{
   if (t.id==='origin' || t.id==='destination'){
     filters[t.id]=t.value.trim()
+    saveFlightView()
     page=12
     renderFlights()
   }
@@ -1065,7 +1128,21 @@ window.addEventListener('hashchange',()=>{dialog.close();page=12;render();window
 for(const el of document.querySelectorAll('[data-icon]')) el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon,20))
 dialog.addEventListener('submit',submit)
 amount=saved.amex||10000
+const flightView=sessionValue('pointpilot-flights')
+if(flightView){
+  filters={...filters,...flightView.filters}
+  sort=flightView.sort||sort
+  layout=flightView.layout||layout
+  for(const k of ['origin','destination','cabin'])$(k).value=filters[k]||''
+}
+const comparisonView=sessionValue('pointpilot-compare')
+if(comparisonView?.trip?.date>=today()){
+  ({trip,activeDeparture,comparisonSubmitted,lastPublicCheck,coverage,searchIssue}=comparisonView)
+  routeData=sessionValue('pointpilot-route-data')||{}
+}
 drawBudget()
 render()
 refresh()
-setInterval(()=>refresh(),15*60*1000)
+setInterval(()=>{if(!document.hidden)refresh()},REFRESH_MS)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden && Date.now()-lastRefresh>=REFRESH_MS)refresh()})
+window.addEventListener('online',()=>refresh())

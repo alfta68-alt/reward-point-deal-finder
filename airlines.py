@@ -55,7 +55,7 @@ class Page(HTMLParser):
 
 def page_text(raw):
     parser = Page()
-    parser.feed(raw.decode("utf-8"))
+    parser.feed(raw.decode("utf-8", "replace"))
     return " ".join(" ".join(parser.parts).split())
 
 
@@ -176,7 +176,8 @@ def normalise_card(card, name, url, today):
     currency = card["currencyCode"]
     if not all(re.fullmatch("[A-Z]{3}", s) for s in (origin, destination, currency)):
         return None
-    cabin = (card.get("farenetTravelClass") or card["formattedTravelClass"]).replace("_", " ").title()
+    cabin = (card.get("farenetTravelClass") or card.get("formattedTravelClass") or
+             card.get("travelClass") or "").replace("_", " ").title()
     cabin = CABINS.get(cabin, cabin)
     if cabin not in ("Economy", "Premium Economy", "Business", "First"):
         return None

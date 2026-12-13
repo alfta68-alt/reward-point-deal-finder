@@ -78,7 +78,7 @@ export function compareTrips(inventory,query,transfers,values={},manual={},quote
     if(kind==='awards' && o.seats!=null && +o.seats<travellers)return
     const city=code=>query.strict?code:metro(places,code)
     const from=city(!query.strict && o.nearbyOrigin || o.origin),to=city(!query.strict && o.nearbyDestination || o.destination)
-    const id=key(from,to,query.date,back,query.cabin,!!query.strict)
+    const id=key(from,to,query.date,back,query.cabin,!!query.strict,travellers,query.bags||0,query.seatCost||0)
     if(!groups.has(id)) groups.set(id,{id,origin:from,destination:to,awards:[],cash:[],seen:new Set()})
     const g=groups.get(id)
     const fingerprint=key(kind,o.origin,o.destination,o.provider,
@@ -130,7 +130,7 @@ export function compareTrips(inventory,query,transfers,values={},manual={},quote
       return Number(av==null)-Number(bv==null)||Number(!!a.guide)-Number(!!b.guide)||
         (bv??0)-(av??0)||(a.equivalent??Infinity)-(b.equivalent??Infinity)
     })
-    g.best=g.awards.find(o=>!o.guide && o[metric]?.[0]>0)
+    g.best=g.awards.reduce((best,o)=>!o.guide && o[metric]?.[0]>(best?.[metric]?.[0]||0)?o:best,null)
     g.priority=Number(g.awards.length>0)*4 + Number(g.reference!=null)*2 + Number(g.awards.length>1)
   }
   const metric=query.rank==='amex'?'perAmex':'pp'

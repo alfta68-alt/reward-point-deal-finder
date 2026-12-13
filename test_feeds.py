@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
@@ -113,6 +113,22 @@ class ProviderTests(TestCase):
 
 
 class LocalTests(TestCase):
+    def test_refresh_schedule_and_rate_limit_backoff(self):
+        with TemporaryDirectory() as folder, patch("feeds.CACHE", Path(folder)):
+            provider = feeds.Feeds(offline=True)
+            self.addCleanup(provider.pool.shutdown)
+            provider.offline = False
+            provider.sources = {"seats": ["example"]}
+            now = 100000
+            provider.data = {source: {"fetched": now - 240} for source in (*feeds.PUBLIC, "seats")}
+            provider.errors["airindia"] = "HTTP 429"
+            provider.errors["tap"] = "Could not read source"
+            with patch("feeds.time.time", return_value=now), patch.object(provider.pool, "submit", Mock()):
+                self.assertEqual(provider.snapshot()["pending"], ["tap"])
+            with patch("feeds.time.time", return_value=now + 61), patch.object(provider.pool, "submit", Mock()):
+                expected = sorted((set(feeds.PUBLIC)-{"airindia"})|{"tap"})
+                self.assertEqual(provider.snapshot(force=True)["pending"],expected)
+
     def test_csv(self):
         with TemporaryDirectory() as folder:
             path=Path(folder)/"data.csv"

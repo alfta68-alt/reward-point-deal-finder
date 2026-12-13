@@ -21,7 +21,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
-        self.send_header("Cache-Control", "no-store" if mime == "application/json" else "no-cache")
+        self.send_header("Cache-Control", "no-store" if mime in ("application/json", "text/html") else "no-cache")
         if len(content) > 1024 and "gzip" in self.headers.get("Accept-Encoding", "") and not mime.startswith("image/"):
             content = gzip.compress(content, compresslevel=3)
             self.send_header("Content-Encoding", "gzip")
@@ -42,8 +42,6 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
             request = json.loads(self.rfile.read(size))
             result = self.server.search.run(request)
-        except BlockingIOError:
-            return self.send_error(409)
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.send_error(400)
         self.reply(json.dumps(result).encode(), "application/json")
@@ -81,6 +79,7 @@ def main():
         except KeyboardInterrupt:
             pass
         finally:
+            server.search.pool.shutdown(cancel_futures=True)
             server.feeds.pool.shutdown(cancel_futures=True)
 
 

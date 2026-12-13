@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 import os
+import math
 import re
 from threading import Lock
 import time
@@ -57,7 +58,8 @@ def cash_search(origin, dest, departure, back, cabin, travellers=1):
     fares = []
     for result in payload.get("best_flights", []) + payload.get("other_flights", []):
         legs = result.get("flights") or []
-        if not legs or not isinstance(result.get("price"), (float,int)) or not result["price"] > 0:
+        price = result.get("price")
+        if not legs or type(price) not in (float, int) or not math.isfinite(price) or price <= 0:
             continue
         if any(leg.get("travel_class") != cabin for leg in legs):
             continue
@@ -67,7 +69,7 @@ def cash_search(origin, dest, departure, back, cabin, travellers=1):
             continue
         clock = re.search(r"[ T](\d{2}):", start.get("time", ""))
         fares.append(dict(origin=start["id"], destination=end["id"], date=departure, returnDate=back or None,
-                          cabin=cabin, currency="GBP", cash=result["price"], provider="Google Flights via SerpApi",
+                          cabin=cabin, currency="GBP", cash=price, provider="Google Flights via SerpApi",
                           name=" / ".join(dict.fromkeys(leg.get("airline","Airline") for leg in legs)),
                           url=link, checked=date.today().isoformat(), fetched=int(time.time()),
                           travellers=travellers, departHour=int(clock[1]) if clock else None,
@@ -80,7 +82,26 @@ class Search:
     def __init__(self, feeds):
         self.feeds = feeds
         self.cache = {}
+        self.inflight = {}
         self.lock = Lock()
+        self.pool = ThreadPoolExecutor(max_workers=5)
+
+    def fetch_job(self, job):
+        record, failed = None, False
+        try:
+            value = job[0](*job[1:])
+            failed = any(page["status"] in ("restricted", "unavailable") for page in value.get("pages", []))
+            fetched = int(time.time())
+            record = {"value": value, "fetched": fetched,
+                      "expires": fetched + (300 if job[0] is collect else 1800)}
+        except (OSError, TypeError, ValueError, KeyError, AttributeError, OverflowError):
+            failed = True
+        finally:
+            with self.lock:
+                if record and not failed and not record["value"].get("partial"):
+                    self.cache[job] = record
+                self.inflight.pop(job, None)
+        return record, failed
 
     def run(self, params):
         if self.feeds.offline:
@@ -148,29 +169,22 @@ class Search:
                 if os.getenv("SKYSCANNER_API_KEY"):
                     jobs["Skyscanner"+suffix] = (skyscanner_search,origin,dest,outbound,inbound,cabin,travellers,nearby)
         results, errors = {}, []
-        if not self.lock.acquire(blocking=False):
-            raise BlockingIOError("Already searching")
-        try:
+        pending = {}
+        with self.lock:
             now = time.time()
-            self.cache = {k:v for k,v in self.cache.items() if now-v["fetched"]<1800}
-            with ThreadPoolExecutor(max_workers=5) as pool:
-                pending = {}
-                for label, job in jobs.items():
-                    if job in self.cache:
-                        results[label] = self.cache[job]
-                    else:
-                        pending[pool.submit(*job)] = (label, job)
-                for task in as_completed(pending):
-                    label, job = pending[task]
-                    try:
-                        result = task.result()
-                        if any(p["status"] in ("restricted","unavailable") for p in result.get("pages",[])):
-                            errors.append(label)
-                        results[label] = {"value":result,"fetched":int(time.time())}
-                        if label not in errors and not result.get("partial"):
-                            self.cache[job] = results[label]
-                    except (OSError, TypeError, ValueError, KeyError, AttributeError):
-                        errors.append(label)
-        finally:
-            self.lock.release()
-        return {"results":results, "errors":errors, "coverage":coverage}
+            self.cache = {job: record for job, record in self.cache.items() if now < record["expires"]}
+            for label, job in jobs.items():
+                if job in self.cache:
+                    results[label] = self.cache[job]
+                    continue
+                if job not in self.inflight:
+                    self.inflight[job] = self.pool.submit(self.fetch_job, job)
+                pending.setdefault(self.inflight[job], []).append(label)
+        for task in as_completed(pending):
+            record, failed = task.result()
+            for label in pending[task]:
+                if record:
+                    results[label] = record
+                if failed:
+                    errors.append(label)
+        return {"results":results, "errors":sorted(errors), "coverage":coverage}

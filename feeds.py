@@ -42,6 +42,8 @@ PROGRAMMES = {
 HOTELS = {"hilton", "marriott", "hyatt", "ihg", "choice"}
 FLIGHTS = sorted(PROGRAMMES.keys() - HOTELS - {"tap"})
 CABINS = {"Y": "Economy", "W": "Premium Economy", "J": "Business", "F": "First"}
+PUBLIC_INTERVALS = {**dict.fromkeys(SOURCES, 600), "calendar": 300, "bonuses": 900, "rates": 43200}
+INVENTORY_INTERVAL = 21600
 
 
 def fetch(url, key=None):
@@ -273,15 +275,17 @@ class Feeds:
         now = time.time()
         with self.lock:
             for name in ["calendar", "rates", "bonuses", *SOURCES, *self.sources]:
-                cooldown = 21600 if name in self.sources else (3600 if name != "rates" else 43200)
-                if force:
-                    cooldown = 900 if name in self.sources or name in SOURCES else 60
+                cooldown = PUBLIC_INTERVALS.get(name, INVENTORY_INTERVAL)
+                if force and name in PUBLIC_INTERVALS:
+                    cooldown = min(cooldown, 300 if name in SOURCES else 60)
+                if name in self.errors and name in PUBLIC_INTERVALS:
+                    cooldown = 600 if self.errors[name] in ("HTTP 403", "HTTP 429") else min(cooldown, 120)
                 last = self.data.get(name, {}).get("fetched", 0)
                 if not self.offline and name not in self.pending and now - max(last, self.attempts.get(name, 0)) >= cooldown:
                     self.pending.add(name)
                     self.attempts[name] = now
                     self.pool.submit(self.load, name)
-            output = dict(feeds=dict(self.data), pending=list(self.pending), offline=self.offline,
+            output = dict(feeds=dict(self.data), pending=sorted(self.pending), offline=self.offline,
                           errors=dict(self.errors), premium=bool(self.key), programs=PROGRAMMES,
                           publishers={k: {"name": v[1], "url": SOURCES[k]} for k,v in PUBLISHERS.items()},
                           searchSeats=bool(self.sources.get("seats")) and not self.offline,

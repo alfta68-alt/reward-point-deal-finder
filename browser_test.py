@@ -317,6 +317,8 @@ def exercise(page, url):
     page.click('nav a[href="#flights"]')
     page.reload(wait_until='networkidle')
     expect(page.locator('#budgetForm [name="maxAvios"]')).to_have_value('20000')
+    expect(page.locator('#filterCount')).to_have_text('2')
+    page.click('.heading [data-act="reset"]')
     page.fill('#destination','JFK')
     page.select_option('#payment','points')
     expect(page.locator('.card .funding').first).to_contain_text('20,000 Avios + 7,500 Amex')
@@ -382,13 +384,19 @@ def verify_booking_hub(page, url):
         payload.update(offline=False, searchCash=["Skyscanner", "Google Flights"])
         route.fulfill(json=payload)
 
+    requests=[]
     def search_results(route):
         query = route.request.post_data_json
-        assert query["travellers"] == 2 and query["cash"] is True
+        assert query["travellers"] == 2
+        requests.append(query)
+        if not query["cash"]:
+            route.fulfill(json={"coverage": {"Example airline": "Published fares checked"}, "errors": [], "results": {}})
+            return
         route.fulfill(json={"coverage": {"Example airline": "Published fares checked"}, "errors": [],
                            "results": {"Skyscanner": {"value": {"rows": [], "cash": offers},
                                                      "fetched": offers[0]["fetched"]}}})
 
+    page.clock.install()
     page.route("**/api/data", feeds)
     page.route("**/api/compare", search_results)
     page.goto(url + "#compare", wait_until="networkidle")
@@ -413,6 +421,11 @@ def verify_booking_hub(page, url):
     expect(page.locator(f'.fare-calendar [data-id="{earlier}"]')).to_contain_text('Lowest')
     page.locator(f'.fare-calendar [data-id="{earlier}"]').click()
     expect(page.locator('.cashlist a')).to_have_attribute('href','https://seller.example/Earlier')
+    page.reload(wait_until="networkidle")
+    expect(page.locator('#tripForm [name="travellers"]')).to_have_value('2')
+    expect(page.locator(f'.fare-calendar [data-id="{earlier}"]')).to_have_attribute('aria-pressed','true')
+    expect(page.locator('.cashlist a')).to_have_attribute('href','https://seller.example/Earlier')
+    assert len(requests)==1 and requests[0]["cash"], "Reload should reuse unexpired checked prices"
     page.click('[data-act="fareWatch"]')
     page.fill('#fareWatchForm [name="target"]','175')
     page.click('#fareWatchForm .primary')
@@ -420,10 +433,58 @@ def verify_booking_hub(page, url):
     expect(page.locator('.watch')).to_contain_text('Match found')
     page.click('[data-act="checkFareWatch"]')
     expect(page.locator('.price-history summary')).to_contain_text('observation')
-    page.set_viewport_size({"width":390,"height":844})
+    page.set_viewport_size({"width":320,"height":844})
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.screenshot(path=str(CACHE/"hub-phone.png"),full_page=True)
+    with page.expect_response("**/api/compare") as response:
+        page.clock.fast_forward("31:00")
+    assert response.value.ok and requests[-1]["cash"] is False, "Background refresh should check public sources only"
+    expect(page.locator('.cashlist a[href*="seller.example"]')).to_have_count(0)
     print("Booking hub checks passed")
+
+
+def verify_refresh(page, url):
+    from datetime import datetime, timezone
+
+    day = (date.today() + timedelta(days=45)).isoformat()
+    initial=page.request.get(url+"/api/data")
+    assert initial.ok and initial.headers["cache-control"]=="no-store"
+    base=initial.json()
+    requests=[]
+    price=270
+
+    def handle_feed(route):
+        requests.append(route.request.headers)
+        entry=dict(origin="LHR", destination="SIN", date=day, returnDate=None, cabin="Economy",
+                   currency="GBP", cash=price, program="american", name="Test Airline",
+                   provider="Test Airline", url="https://example.org/tickets",
+                   checked=date.today().isoformat())
+        value={"rows": [], "cash": [entry], "pages": [], "links": []}
+        fresh=dict(base, feeds={**base["feeds"],"test": {"value":value,
+                   "fetched":int(datetime.now(timezone.utc).timestamp())+len(requests)}},
+                   publishers={**base["publishers"],"test":{"name":"Test Airline","url":entry["url"]}})
+        route.fulfill(json=fresh)
+
+    page.clock.install()
+    page.route("**/api/data",handle_feed)
+    page.goto(url,wait_until="networkidle")
+    page.select_option('#payment','cash')
+    page.fill('#destination','SIN')
+    test_card=page.locator('.card').filter(has_text="Test Airline")
+    expect(test_card.locator('.cost')).to_contain_text("270")
+    price=215
+    page.clock.fast_forward("01:01")
+    expect(test_card.locator('.cost')).to_contain_text("215")
+    price=192
+    page.get_by_role("button",name="Refresh sources").click()
+    expect(test_card.locator('.cost')).to_contain_text("192")
+    assert requests[-1].get("x-refresh")=="yes"
+    price=188
+    page.reload(wait_until="networkidle")
+    expect(test_card.locator('.cost')).to_contain_text("188")
+    expect(page.locator('#destination')).to_have_value('SIN')
+    expect(page.locator('#payment')).to_have_value('cash')
+    print("Refresh and reload checks passed")
 
 
 if __name__ == "__main__":
@@ -436,6 +497,8 @@ if __name__ == "__main__":
             url=f"http://127.0.0.1:{server.server_port}/"
             exercise(browser.new_page(viewport=dict(width=1440,height=970)),url)
             verify_booking_hub(browser.new_page(viewport=dict(width=1440,height=970)),url)
+            verify_refresh(browser.new_page(viewport=dict(width=1440,height=970)),url)
         finally:
             browser.close()
             server.shutdown()
+            server.search.pool.shutdown()

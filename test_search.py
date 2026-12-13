@@ -1,9 +1,11 @@
 """Offline coverage for date-specific searches, scrapers and return fares."""
 from datetime import date, timedelta
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest import TestCase
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
@@ -76,7 +78,29 @@ class SearchTests(TestCase):
                 "LON": {"name": "London", "search": ["LHR"]},
                 "NYC": {"name": "New York", "search": ["JFK"]}}}}})
         self.search = search.Search(feeds_mock)
+        self.addCleanup(self.search.pool.shutdown)
         self.query = dict(origin="LHR", destination="JFK", date=OUT, back=BACK, cabin="Economy")
+
+    @patch("search.collect")
+    def test_overlapping_queries_share_one_provider_request(self, collect):
+        started, release = Event(), Event()
+        def collect_once(*args):
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError("Test did not release the mock request")
+            return {"rows":[], "cash":[]}
+        collect.side_effect = collect_once
+        with ThreadPoolExecutor(max_workers=2) as callers:
+            first = callers.submit(self.search.run, self.query)
+            try:
+                self.assertTrue(started.wait(5))
+                second = callers.submit(self.search.run, self.query)
+            finally:
+                release.set()
+            self.assertEqual(first.result(), second.result())
+        collect.assert_called_once()
+        record = first.result()["results"]["Virgin Atlantic"]
+        self.assertEqual(record["expires"] - record["fetched"], 300)
 
     @patch.dict(os.environ, SERPAPI_KEY="example", SKYSCANNER_API_KEY="example")
     @patch("search.skyscanner_search", return_value=dict(rows=[], cash=[], partial=True))
