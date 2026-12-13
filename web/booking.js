@@ -62,6 +62,10 @@ export function flightLinks(o,cash=false){
   const supplied=o.provider==='Local CSV' || o.provider==='Your quote'
   const programme=byId[o.program]
   const site=sites.get(o.program) || (programme?.kind==='Airline' && [programme.name,programme.url])
+  if(cash && o.sellerLink && source){
+    add(source,'Book with '+o.seller)
+    return links
+  }
   if(cash && (o.fareTime || o.provider==='Google Flights via SerpApi')){
     const url=source && new URL(source)
     const hasSearch=url && url.hostname==='www.google.com' && url.pathname.startsWith('/travel/flights') &&

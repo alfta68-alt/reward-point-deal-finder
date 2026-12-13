@@ -285,7 +285,8 @@ class Feeds:
                           errors=dict(self.errors), premium=bool(self.key), programs=PROGRAMMES,
                           publishers={k: {"name": v[1], "url": SOURCES[k]} for k,v in PUBLISHERS.items()},
                           searchSeats=bool(self.sources.get("seats")) and not self.offline,
-                          searchCash=bool(os.getenv("SERPAPI_KEY")) and not self.offline)
+                          searchCash=[label for env,label in (("SERPAPI_KEY","Google Flights"),
+                                      ("SKYSCANNER_API_KEY","Skyscanner")) if not self.offline and os.getenv(env)])
         local = ROOT / "awards.local.csv"
         cash = CACHE / "cash.json"
         if cash.exists():

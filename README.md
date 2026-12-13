@@ -32,9 +32,11 @@ The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the termin
 
 ## Flights
 
-Use the payment menu above the results to choose **Cash or points**, **Cash only** or **Points only**. Cash fares show the GBP price and whether it covers one way, a return, or each way. **Lowest cash fare** puts complete cash prices before advertised each-way prices. Route, date, cabin and trip-type filters apply to both. Points limits and balances apply to reward fares.
+Use the payment menu above the results to choose **Cash or points**, **Cash only** or **Points only**. Cash fares show the GBP price for a one-way or return ticket. For each airport pair, cabin and set of travel dates, Flights shows the cheapest complete fare in the downloaded feeds. Route, date, cabin and trip-type filters apply to both. Points limits and balances apply to reward fares.
 
-Cash fares in Flights come from the public airline feeds. Use **Compare** for an exact route and dates, with optional Google Flights results if you have configured SerpApi. Click **View fares** to open the airline’s listing. Prices reflect the latest available snapshot. Check the current price and included baggage on the airline’s site.
+Cash fares in Flights come from the public airline feeds. In **Cash only**, choose **Search cash by date** to carry your route filters into Compare and check exact dates across your configured cash providers. Click **View fares** to open the airline’s listing. Prices reflect the latest available snapshot. Check the current price and included baggage on the airline’s site.
+
+The sort menu includes **Lowest cost (cash only)** for tickets paid entirely in cash, **Lowest points cost** for the nominal number of points required, and **Lowest cash incl. points bookings** for the actual cash component of cash and reward fares. With the last sort, an award for 20,000 points plus £40 ranks by £40, with the points still shown. Offers with a missing price in the chosen measure follow priced offers.
 
 1. Enter a city, country, or three-letter code in **From** or **To**. For example, use `Japan`, `Tokyo` or `HND`. When the feed groups airports, an airport search can return its wider metro area. The two-arrow button reverses a search.
 2. Open **Travel dates** and choose **Date range** or **Specific dates**. Choose **Any dates** to browse all departures. **Cabin** restricts the dates and prices displayed.
@@ -67,7 +69,7 @@ A route listing groups a directional airport or metro pair, programme and provid
 
 ## Find trips for your points
 
-1. On **Flights**, **Compare** or **Best value**, enter your spending limits per traveller in **Points budget**. Blank amounts count as zero once you apply the budget. You can spend less than your whole balance. Leave cities blank on Flights for destination ideas.
+1. Enter your spending limits in **Points budget**. Compare applies the budget to the whole party. Flights and Best value show per-traveller prices. Blank amounts count as zero once you apply the budget. Leave cities blank on Flights for destination ideas.
 2. Choose **Mix · Avios first** to spend existing programme points and transfer the smallest necessary Amex block. **Mix · Amex first** preserves existing programme points where possible. **Require Amex + Avios** only shows options using both currencies. **Amex only** and **Avios only** each restrict spending to one currency.
 3. Choose **Add partner points** to enter other balances, such as Virgin Points, Aeroplan or Hilton Honors. A mix can use your existing points in the booking programme plus an eligible Amex top-up. Count Avios across linked clubs once. The calculator keeps unrelated currencies separate.
 4. Select **Apply budget** or **Update budget**. Open a flight date for the transfer route, expected points received and remaining budget. **Best value** ranks the matching offers with a cash comparison. **Compare** checks the whole itinerary, including both legs of a return. Each suggestion uses the starting balances independently.
@@ -80,11 +82,12 @@ Guide ranges use the lowest price to filter. **Low end only** means the upper pr
 ## Compare flights for set dates
 
 1. Select **Compare** or open **Compare flights** on a calendar day. The initial example looks for a London–New York economy return. Set departure, optional return and cabin. A blank return searches one way. You can leave either place blank to compare existing data across routes.
-2. Choose **Compare**. With both places filled, the server checks matching city-pair links discovered on the supported airlines’ public pages. It reuses successful scans for 30 minutes. An airline may publish only selected dates. **Route search coverage** shows the offers found before date filtering. Source failures and missing fares appear separately.
-3. The results group nearby airports by city where the calendar supplies aliases. Choose **Exact airports only** and enter three-letter airport codes to require matching airports. A metro-only calendar record cannot confirm a specific airport. Check stops, luggage, schedules, refund conditions and any market restrictions yourself.
+2. Set **Payment** and the number of **Travellers**. With three-letter airport or city codes, cash searches automatically check every configured cash API as well as the public airline pages. **Route search coverage** shows published results, provider results, missing sources and partial responses. Successful scans are cached for 30 minutes. Coverage is limited to these sources.
+3. The results group nearby airports by city where supported. Choose **Exact airports only** to require matching airport codes. Open **Stops, times, fare rules and extras** to filter by stops, duration per direction, local outbound time, or permitted changes or refunds. These filters rely on information supplied with each fare. Some advertised fares and award feeds only supply route-level availability.
 4. Compare shows the cash fares and reward prices for the same travel dates, direction and cabin. It pairs two one-way rewards only when both directions are available on the specified dates with reversed airport codes, the same source and programme. A BA return guide doubles the London one-way estimates. A guide stays labelled and cannot win a best-value badge.
-5. The lowest complete matching cash fare is the reference for all rewards in its group, including competing airlines. Enter a different full fare in pounds and select **Apply** to change the reference for this comparison. **Reset** restores the automatic price. This override lasts until you reload the page. **Other published dates** opens a separate search.
-6. Sort by pence per programme point or per Amex point. Both deduct award fees. The all-Amex cost assumes a full transfer from zero programme points. The budget breakdown shows your actual proposed mix. A dash means a required price, charge or transfer route is missing. The estimated cost using **My points** adds the assumed value of the redeemed points to the fees.
+5. Only the cheapest eligible cash fare and its matching link are shown per route and date combination. Compare excludes advertised each-way prices and puts a quoted group price ahead of extrapolated prices for the same group. **Cash only** hides awards. Use **Flexible dates** to check up to two days either side, shifting the departure and return together. Select a day in the price calendar to see its results.
+6. Cash, points and fees in Compare cover the whole party. If only an advertised per-person price is available, a multi-traveller cash total is estimated. Award availability can be limited by seat count. Enter per-traveller allowances for checked baggage and seat selection to estimate the full total. The calculator uses reported baggage amounts or inclusions when available. Confirm extras with the seller.
+7. Sort by cash price, points, cash paid including award fees, or pence per programme or Amex point. To use a cash price you found yourself, enter the total for the party. The override lasts until you reload. The all-Amex cost assumes a full transfer from zero programme points. The budget breakdown shows the proposed mix.
 
 ## Best value
 
@@ -95,6 +98,8 @@ Guide ranges use the lowest price to filter. **Low end only** means the upper pr
 - **Estimated flight values** are separate. The public scrapers can pair an advertised reward with the lowest observed cash fare on different dates for the same programme, route, trip type and cabin. Both sets of dates are shown. BA uses reported outbound and inbound dates seven days apart, doubles the one-way guide and compares with [BA business](https://www.britishairways.com/travel/low-price-finder/public/en_gb?cabin=J) or [economy](https://www.britishairways.com/travel/low-price-finder/public/en_gb?numNights=1&region=EUK) route benchmarks observed 12 December 2026. These static benchmarks do not update on refresh. Ranges rank by their lower value. Use dates and fares you have verified to compare actual offers.
 
 ## Alerts, transfers and saved routes
+
+Select **Track this trip** in Compare to set a target cash total or watch for available rewards. The Alerts tab shows the latest match and its time. Downloaded feeds are checked while the app is open. **Check trip** runs another search with the configured providers. Compare keeps a local price history of up to 20 observations for the same dates, party and filters.
 
 **Track search** saves the current filters, even if there are no results yet. **Track route** follows a route and programme across cabins and dates. The Alerts badge counts searches with matches plus active UK bonuses. Select the match count to reopen a search, or use × to remove it. These are in-app alerts. Checks run while the page is open, with no emails, push notifications or background service after closing.
 
@@ -149,7 +154,9 @@ Hotel rates with a cash comparison appear in Best value. Hilton and Marriott are
 
 ### Optional same-date cash prices
 
-Set `SERPAPI_KEY` before starting the app to enable the optional [Google Flights via SerpApi](https://serpapi.com/google-flights-api) checkbox in **Compare**. Enter airport codes and choose dates and cabin. Each uncached submission with this option selected can consume one paid search credit. It sends the itinerary for one adult to SerpApi. Airline page scans work without a key. Your points balances stay in the browser.
+Set `SERPAPI_KEY` for [Google Flights via SerpApi](https://serpapi.com/google-flights-api) and `SKYSCANNER_API_KEY` for [Skyscanner Flights Live Prices](https://developers.skyscanner.net/docs/flights-live-prices/quick-start) if you have approved partner access. Compare uses every configured cash provider when you enter three-letter codes and choose a payment option that includes cash. Searches send the party size, dates, codes and cabin. Each uncached date uses one search per configured provider, up to five with flexible dates. Airline page scans work without API keys. Your points balances stay in the browser.
+
+Skyscanner offers with a single seller link open the seller’s page for that itinerary. Google Flights results open its search page. Public fares usually link to an airline listing. Check the seller’s current price and booking conditions.
 
 After a public refresh, the separate command below checks cash prices for a limited number of published Virgin, TAP and Air Canada returns. This command also uses search credits and never runs automatically.
 

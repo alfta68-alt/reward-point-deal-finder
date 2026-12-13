@@ -19,7 +19,7 @@ def verify_prices(page):
     page.evaluate("""async () => {
         const {fundingPlan, makePlanner}=await import('/budget.js')
         const {compareTrips}=await import('/compare.js')
-        const {filterRoutes, conversions, today, asDate, day, offers}=await import('/model.js')
+        const {filterRoutes, conversions, today, asDate, day, offers, fareSortPrice}=await import('/model.js')
         const check=(ok,msg)=>{if(!ok) throw new Error(msg)}
         const transfers=conversions('amex',10000,[],{})
         const w={amex:7500,avios:20000,mode:'mix'}
@@ -59,6 +59,10 @@ def verify_prices(page):
         const cashResults=filterRoutes(pricedInventory,
             {payment:'cash',departures:[date],returnDate:back,limit:1},()=>false)
         check(cashResults.length===1 && cashResults[0].cheapest.cash===500,'cash total and budget')
+        const sortedAwards={...inv,routes:[{...out,options:[base,{...base,points:40000,fees:0}]}]}
+        check(filterRoutes(sortedAwards,{},null,'cost')[0].cheapest===base,'lowest points')
+        check(filterRoutes(sortedAwards,{},null,'outlay')[0].cheapest.fees===0,'lowest cash outlay')
+        check(fareSortPrice(base,'cash')===Infinity && fareSortPrice(fare,'cash',true)===500,'cash only sort')
         check(!filterRoutes(pricedInventory,{payment:'cash',departures:[date],returnDate:date}).length,
             'cash requires a matching return date')
         const exact=limit=>filterRoutes(inv,{origin:'LHR',exact:'yes',limit})
@@ -352,6 +356,76 @@ def exercise(page, url):
     print("Browser checks passed")
 
 
+def verify_booking_hub(page, url):
+    from datetime import datetime, timezone
+
+    departure = date.today() + timedelta(days=45)
+    base = departure.isoformat()
+    earlier = (departure - timedelta(days=1)).isoformat()
+    offers = []
+    for label, day, price, bag, stops in [
+        ("Winner", base, 180, True, 0),
+        ("LowSticker", base, 175, False, 0),
+        ("Connecting", base, 125, True, 1),
+        ("Earlier", earlier, 140, True, 0),
+    ]:
+        offers.append(dict(origin="LHR", destination="JFK", date=day, returnDate=None,
+                           cabin="Economy", currency="GBP", cash=price, travellers=2,
+                           name="Example airline", provider="Skyscanner", seller=label,
+                           sellerLink=True, url="https://seller.example/" + label,
+                           checked=date.today().isoformat(),
+                           fetched=int(datetime.now(timezone.utc).timestamp()),
+                           checkedBagIncluded=bag, stops=stops, duration=350, departHour=9, refund="ALLOWED"))
+
+    def feeds(route):
+        payload = route.fetch().json()
+        payload.update(offline=False, searchCash=["Skyscanner", "Google Flights"])
+        route.fulfill(json=payload)
+
+    def search_results(route):
+        query = route.request.post_data_json
+        assert query["travellers"] == 2 and query["cash"] is True
+        route.fulfill(json={"coverage": {"Example airline": "Published fares checked"}, "errors": [],
+                           "results": {"Skyscanner": {"value": {"rows": [], "cash": offers},
+                                                     "fetched": offers[0]["fetched"]}}})
+
+    page.route("**/api/data", feeds)
+    page.route("**/api/compare", search_results)
+    page.goto(url + "#compare", wait_until="networkidle")
+    page.fill('#tripForm [name="origin"]','LHR')
+    page.fill('#tripForm [name="destination"]','JFK')
+    page.fill('#tripForm [name="date"]',base)
+    page.fill('#tripForm [name="back"]','')
+    page.select_option('#tripForm [name="payment"]','cash')
+    page.fill('#tripForm [name="travellers"]','2')
+    page.select_option('#tripForm [name="flex"]','1')
+    page.click('.trip-options-panel summary')
+    page.select_option('#tripForm [name="stops"]','0')
+    page.select_option('#tripForm [name="time"]','1')
+    page.select_option('#tripForm [name="rules"]','refund')
+    page.fill('#tripForm [name="bags"]','40')
+    page.fill('#tripForm [name="seatCost"]','15')
+    page.click('#tripForm button[type="submit"]')
+    expect(page.locator('.cashlist')).to_have_count(1)
+    expect(page.locator('.cashlist')).to_contain_text('£210')
+    expect(page.locator('.cashlist a')).to_have_attribute('href','https://seller.example/Winner')
+    expect(page.locator('.fare-calendar button')).to_have_count(3)
+    expect(page.locator(f'.fare-calendar [data-id="{earlier}"]')).to_contain_text('Lowest')
+    page.locator(f'.fare-calendar [data-id="{earlier}"]').click()
+    expect(page.locator('.cashlist a')).to_have_attribute('href','https://seller.example/Earlier')
+    page.click('[data-act="fareWatch"]')
+    page.fill('#fareWatchForm [name="target"]','175')
+    page.click('#fareWatchForm .primary')
+    page.click('nav a[href="#alerts"]')
+    expect(page.locator('.watch')).to_contain_text('Match found')
+    page.click('[data-act="checkFareWatch"]')
+    expect(page.locator('.price-history summary')).to_contain_text('observation')
+    page.set_viewport_size({"width":390,"height":844})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.screenshot(path=str(CACHE/"hub-phone.png"),full_page=True)
+    print("Booking hub checks passed")
+
+
 if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1",0),Quiet) as server, sync_playwright() as playwright:
         server.feeds = Feeds(offline=True)
@@ -359,7 +433,9 @@ if __name__ == "__main__":
         Thread(target=server.serve_forever,daemon=True).start()
         browser=playwright.chromium.launch(channel="chrome",headless=True)
         try:
-            exercise(browser.new_page(viewport=dict(width=1440,height=970)),f"http://127.0.0.1:{server.server_port}/")
+            url=f"http://127.0.0.1:{server.server_port}/"
+            exercise(browser.new_page(viewport=dict(width=1440,height=970)),url)
+            verify_booking_hub(browser.new_page(viewport=dict(width=1440,height=970)),url)
         finally:
             browser.close()
             server.shutdown()

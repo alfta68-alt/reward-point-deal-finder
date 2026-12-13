@@ -8,6 +8,16 @@
 .compare-checks label{flex-direction:row;align-items:center;gap:5px;cursor:pointer}
 .compare-checks input{width:16px;height:16px;margin:0;accent-color:var(--blue)}
 .compare-checks span{margin-left:auto}
+.trip-options-panel,.trip-options{grid-column:1/-1;min-width:0}
+.trip-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.trip-options-panel{border-top:1px solid var(--edge);padding-top:12px}
+.trip-options-panel summary{color:var(--blue);font-size:13px;font-weight:600}
+.extra-options{margin:12px 0}
+.fare-calendar{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:16px}
+.fare-calendar button{display:grid;gap:4px;text-align:left;justify-content:start}
+.fare-calendar button[aria-pressed=true]{background:#e9f0ff;border-color:var(--blue)}
+.fare-calendar span,.fare-calendar small,.price-history li{color:var(--muted);font-size:12px}
+.matchup .cashlist a{overflow-wrap:anywhere}
 .compare-meta,.partial,.scan summary,.compare-note{font-size:13px;color:var(--muted)}
 .compare-meta{margin-top:18px}
 .compare-meta~.toolbar .sort{max-width:100%}
@@ -54,6 +64,8 @@
  #budgetForm>div:first-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
 }
 @media(max-width:740px){
+ .trip-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fare-calendar button{white-space:normal}
  #budgetForm{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px}
  #budgetForm select{padding-left:5px;font-size:13px}
  .budgetactions{gap:6px;justify-content:space-between}

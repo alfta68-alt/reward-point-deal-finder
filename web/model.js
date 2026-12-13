@@ -6,6 +6,26 @@ export const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lon
 export const norm = text => String(text??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
 export const age = date => (Date.parse(today()) - Date.parse(date?.slice(0,10))) / day
 export const keyFor = row => [row.origin,row.destination,row.program,row.provider].join('|')
+
+export function cheapestCash(fares, total=o=>o.cash) {
+  let cheapest=null
+  for(const fare of fares){
+    if(fare.eachWay || !(fare.cash>0))continue
+    if(!cheapest || total(fare)<total(cheapest) ||
+        (total(fare)===total(cheapest) && fare.sellerLink && !cheapest.sellerLink)) cheapest=fare
+  }
+  return cheapest
+}
+
+export function fareSortPrice(row, sort, cashOnly=false){
+  if(sort==='cost')return !cashOnly && row.points>0?row.points:Infinity
+  if(sort==='cash')return cashOnly && !row.eachWay && row.cash>0?row.cash:Infinity
+  if(sort==='outlay'){
+    if(cashOnly)return !row.eachWay && row.cash>0?row.cash:Infinity
+    return row.points>0 && row.fees!=null?row.fees:Infinity
+  }
+  return Infinity
+}
 export function matcher(query, places) {
   const q = norm(query)
   if (!q) return () => true
@@ -107,6 +127,8 @@ function combineLegs(out,back,provider) {
     cash:out.cash && back.cash ? out.cash+back.cash : null,
     seats:out.seats && back.seats ? Math.min(out.seats,back.seats) : null,
     operator:[out.operator,back.operator].filter(Boolean).join(' / '),
+    stops:out.stops!=null && back.stops!=null ? Math.max(out.stops,back.stops) : null,
+    duration:out.duration!=null && back.duration!=null ? Math.max(out.duration,back.duration) : null,
     checked:[out.checked,back.checked].filter(Boolean).sort()[0],
     backUrl:back.url}
 }
@@ -143,13 +165,25 @@ export function optionsForDates(routes,departures,returnDate) {
   }
 }
 
-export function filterRoutes(inventory,filters,plan=null) {
+export function filterRoutes(inventory,filters,plan=null,sort='') {
   const {origin,destination,from,until,cabin,program,limit,wallet,trip,payment='points'} = filters
   const {places} = inventory
   const departs=matcher(origin,places), arrives=matcher(destination,places)
   const onDates=optionsForDates(inventory.routes,filters.departures,filters.returnDate)
   const result=[]
-  const cashRoutes=inventory.cashRoutes||[]
+  const availableCash=inventory.cashRoutes||[]
+  // Cash-only browsing shows one source per airport pair, dates and cabin.
+  const cashWinners=new Map()
+  const itinerary=o=>JSON.stringify([o.origin,o.destination,o.date,o.returnDate||'',o.cabin])
+  if(payment!=='points'){
+    for(const r of availableCash){
+      for(const o of r.options){
+        const key=itinerary(o)
+        cashWinners.set(key,cheapestCash([cashWinners.get(key),o].filter(Boolean)))
+      }
+    }
+  }
+  const cashRoutes=payment!=='points'?availableCash.map(r=>({...r,options:r.options.filter(o=>cashWinners.get(itinerary(o))===o)})):availableCash
   const routes=payment==='cash'?cashRoutes:payment==='both'?[...inventory.routes,...cashRoutes]:inventory.routes
   for (const r of routes) {
     if (!departs(r.origin) || !arrives(r.destination)) continue
@@ -165,9 +199,12 @@ export function filterRoutes(inventory,filters,plan=null) {
     })
     if (!options.length) continue
     const days=[...new Set(options.map(o=>o.date))].sort()
-    const cheaper=(a,b)=>r.cashOnly ?
-      (Number(!!a.eachWay)-Number(!!b.eachWay) || a.cash-b.cash)<0 :
-      a.points && (!b.points || a.points<b.points)
+    const cheaper=(a,b)=>{
+      const bySort=fareSortPrice(a,sort,r.cashOnly)-fareSortPrice(b,sort,r.cashOnly)
+      if(bySort)return bySort<0
+      if(r.cashOnly)return (Number(!!a.eachWay)-Number(!!b.eachWay) || a.cash-b.cash)<0
+      return a.points && (!b.points || a.points<b.points)
+    }
     const cheapest=options.reduce((best,o)=>!best || cheaper(o,best) ? o : best,null)
     result.push({...r,options,days,cheapest,cabins:[...new Set(options.map(o=>o.cabin))].sort((a,b)=>CABINS.indexOf(a)-CABINS.indexOf(b))})
   }

@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 import airlines
 import feeds
 import search
+import skyscanner
 
 TODAY = date.today()
 OUT = (TODAY + timedelta(days=30)).isoformat()
@@ -76,6 +77,41 @@ class SearchTests(TestCase):
                 "NYC": {"name": "New York", "search": ["JFK"]}}}}})
         self.search = search.Search(feeds_mock)
         self.query = dict(origin="LHR", destination="JFK", date=OUT, back=BACK, cabin="Economy")
+
+    @patch.dict(os.environ, SERPAPI_KEY="example", SKYSCANNER_API_KEY="example")
+    @patch("search.skyscanner_search", return_value=dict(rows=[], cash=[], partial=True))
+    @patch("search.cash_search", return_value=dict(rows=[], cash=[]))
+    @patch("search.collect", return_value=dict(rows=[], cash=[]))
+    def test_invokes_all_cash_providers_for_party_and_dates(self, public, google, sky):
+        result = self.search.run(dict(self.query, travellers=3, flex=1, cash=True, strict=False))
+        self.assertEqual(public.call_count, 1)
+        self.assertEqual(google.call_count, 3)
+        self.assertEqual(sky.call_count, 3)
+        self.assertTrue(all(call.args[-1] == 3 for call in google.call_args_list))
+        self.assertEqual(sky.call_args_list[1].args[-2:], (3, True))
+        self.assertTrue(result["results"]["Skyscanner · " + OUT]["value"]["partial"])
+
+    @patch("skyscanner.time.sleep")
+    @patch("skyscanner.request")
+    def test_skyscanner_uses_final_party_quote_and_preserves_seller(self, request, _sleep):
+        departure = date.fromisoformat(OUT)
+        leg = dict(originPlaceId="A", destinationPlaceId="B", durationInMinutes=440, stopCount=0,
+                   departureDateTime=dict(year=departure.year, month=departure.month, day=departure.day, hour=10))
+        offer = dict(price=dict(amount="235600", unit="PRICE_UNIT_MILLI"),
+                     items=[dict(agentId="C", deepLink="https://seller.example/flight")])
+        result = dict(places={"A": {"iata": "LHR"}, "B": {"iata": "JFK"}}, legs={"1": leg},
+                      agents={"C": {"name": "Example Seller"}},
+                      itineraries={"id": dict(legIds=["1"], pricingOptions=[offer, dict(offer, items=offer["items"]*2)])})
+        request.side_effect = [dict(sessionToken="abc", status="RESULT_STATUS_INCOMPLETE"),
+                               dict(status="RESULT_STATUS_COMPLETE", content=dict(results=result))]
+        fares = skyscanner.search("LHR", "JFK", OUT, None, "Economy", 3)
+        row, = fares["cash"]
+        self.assertEqual((row["cash"], row["travellers"], row["stops"], row["departHour"]), (235.60, 3, 0, 10))
+        self.assertEqual(row["url"], "https://seller.example/flight")
+        self.assertEqual(row["seller"], "Example Seller")
+        self.assertFalse(fares["partial"])
+        self.assertEqual(request.call_args_list[0].args[1]["query"]["adults"], 3)
+        self.assertEqual(request.call_args.args, ("poll/abc",))
 
     @patch("search.fetch")
     def test_seats_request_and_date_filter(self, get):
