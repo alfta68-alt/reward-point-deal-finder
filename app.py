@@ -1,10 +1,12 @@
 """Start the private PointPilot web app on Windows with py app.py."""
 import argparse
+import errno
 import gzip
 import json
 import mimetypes
 import threading
 import webbrowser
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -65,13 +67,40 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(target.read_bytes(), mime or "application/octet-stream")
 
 
+def pointpilot_running(port):
+    """Identify the local app without opening an unrelated service on this port."""
+    connection = HTTPConnection("127.0.0.1", port, timeout=1)
+    try:
+        connection.request("GET", "/mark.svg")
+        response = connection.getresponse()
+        icon = (WEB / "mark.svg").read_bytes()
+        return response.status == 200 and response.read(len(icon) + 1) == icon
+    except (OSError, HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
 def main():
     args = argparse.ArgumentParser(description="PointPilot local reward explorer")
     args.add_argument("--port", type=int, default=8765)
     args.add_argument("--no-browser", action="store_true")
-    args.add_argument("--offline", action="store_true", help="Use only cached availability and local CSV")
+    args.add_argument("--offline", action="store_true", help="Use local reference data and unexpired browser results")
+    args.add_argument("--reuse", action="store_true", help="Open the existing local PointPilot instance if it is running")
     options = args.parse_args()
-    with ThreadingHTTPServer(("127.0.0.1", options.port), Handler) as server:
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", options.port), Handler)
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE and getattr(exc, "winerror", None) != 10048:
+            raise
+        if options.reuse and not options.offline and pointpilot_running(options.port):
+            url = f"http://127.0.0.1:{options.port}/"
+            print(f"PointPilot is already running at {url}", flush=True)
+            if not options.no_browser:
+                webbrowser.open(url)
+            return
+        args.exit(1, f"Port {options.port} is in use. Choose a different port with --port.\n")
+    with server:
         server.feeds = Feeds(options.offline)
         server.search = Search(server.feeds)
         server.feeds.snapshot()

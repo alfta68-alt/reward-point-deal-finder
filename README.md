@@ -4,7 +4,7 @@ PointPilot runs locally and shows checked cash and reward flights from configure
 
 ## Start on Windows
 
-Double-click **start.cmd**, or use PowerShell.
+Double-click **start.cmd** in the project folder. If PointPilot is already running, the launcher opens it in your browser. A Desktop shortcut can target the project’s **start.cmd** and use **web\pointpilot.ico** as its icon. You can also start it from PowerShell.
 
 ```powershell
 Set-Location 'C:\Programming\python\Vibecoded\reward-point-deal-finder'
