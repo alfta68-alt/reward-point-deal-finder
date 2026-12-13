@@ -115,6 +115,19 @@ h3{font-size:19px;font-weight:670;letter-spacing:-.45px}
 .cost button{padding:2px}
 .cost button:after{content:'';position:absolute;inset:0;z-index:2}
 .cost button:focus-visible:after{outline:3px solid var(--blue);outline-offset:-3px;border-radius:16px}
+.booking{display:flex;gap:4px 14px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.booking a{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:620;min-height:28px}
+.booking a+a{font-size:12px;font-weight:520}
+.booking a .ico{margin:0}
+.booking a:focus-visible{border-radius:5px}
+.card .booking{grid-column:1/-1;margin:10px 0 -4px}
+/* Keep booking links clickable above the card-wide date button. */
+.card .booking a{position:relative;z-index:3}
+.dayrow .booking a:first-child{padding:9px 12px;border-radius:8px;background:var(--blue);color:white}
+.dayrow .booking a:first-child:hover{background:#124aca;text-decoration:none}
+.dayrow>div:first-child{min-width:0}
+.cashlist .booking,.deal p .booking{display:inline-flex;margin-top:0}
+.matchrow .booking,.deal .booking{margin-top:5px}
 .more,.empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:38px 15px;text-align:center}
 .list{grid-template-columns:1fr;gap:13px}
 .list .card{flex-direction:row;align-items:center}
@@ -221,6 +234,8 @@ footer button{flex:none}
  .transfer{grid-template-columns:1.6fr 1fr 1fr .75fr}
 }
 @media(max-width:700px){
+ .dayrow{flex-wrap:wrap}
+ .dayrow .dayactions{flex-direction:row;gap:16px;flex-wrap:wrap;flex-shrink:1}
  #dateForm .formgrid{grid-template-columns:1fr}
  #dateForm>[data-act=anytime]{margin-top:14px}
  #dateForm .modalActions{gap:6px}

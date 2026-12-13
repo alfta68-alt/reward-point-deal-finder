@@ -72,6 +72,53 @@ def verify_prices(page):
     }""")
 
 
+def verify_booking_links(page):
+    page.evaluate("""async () => {
+        const {flightLinks,secureUrl}=await import('/booking.js')
+        const {loadInventory,filterRoutes}=await import('/model.js')
+        const check=(ok,msg)=>{if(!ok)throw new Error(msg)}
+        const input=await (await fetch('/api/data')).json()
+        for(const id of Object.keys(input.programs)){
+            if(['hilton','marriott','hyatt','ihg','choice'].includes(id))continue
+            check(flightLinks({program:id,provider:'Seats.aero'}).length>0,'unknown programme '+id)
+        }
+        const inv=loadInventory(input)
+        for(const r of filterRoutes(inv,{})){
+            check(flightLinks({...r,...r.cheapest}).length>0,'missing route link '+r.id)
+        }
+        const src='https://flights.virginatlantic.com/en-gb/points-flight-deals'
+        const virgin={program:'virginatlantic',origin:'LHR',destination:'JFK',date:'2027-12-14',
+            returnDate:'2028-01-03',provider:'Virgin Atlantic',url:src}
+        const [out,back,listing]=flightLinks(virgin)
+        check(out.url.endsWith('origin=LHR&destination=JFK&month=12&year=2027'),'outbound month')
+        check(back.url.endsWith('origin=JFK&destination=LHR&month=01&year=2028'),'return month')
+        check(listing.url===src && flightLinks(virgin,true)[0].url===src,'retain source')
+        const custom={...virgin,provider:'Local CSV',url:'https://example.org/out',
+            combined:true,backUrl:'https://example.org/return'}
+        check(flightLinks(custom).map(l=>l.url).join(',')===custom.url+','+custom.backUrl,'two offers')
+        check(!secureUrl('javascript:alert(1)') && !secureUrl('https://user:pass@example.org/'),'unsafe URL')
+        const google='https://www.google.com/travel/flights?tfs=sample'
+        check(flightLinks({...virgin,provider:'Google Flights via SerpApi',url:google},true)[0].url===google,'cash search')
+        check(flightLinks({...virgin,fareTime:1},true)[0].url.includes('2028-01-03'),'cash fallback dates')
+    }""")
+    card = page.locator('.card').filter(has=page.locator('[data-id="LON|NYC|BA|RewardFlights"]')).first
+    booking = card.locator('.booking a').first
+    assert booking.get_attribute('href').startswith('https://www.britishairways.com/travel/redeem/')
+    expect(booking).to_have_attribute('target', '_blank')
+    expect(booking).to_have_attribute('rel', 'noopener noreferrer')
+    # Intercept the new tab so the UI test makes no external requests.
+    pattern = 'https://www.britishairways.com/**'
+    page.context.route(pattern, lambda route: route.fulfill(status=200, content_type='text/html', body='Booking'))
+    try:
+        with page.expect_popup() as popup:
+            booking.click()
+        expect(popup.value).to_have_url(booking.get_attribute('href'))
+        popup.value.close()
+        expect(page.locator('#dialog')).to_be_hidden()
+    finally:
+        page.context.unroute(pattern)
+
+
 def verify_dates(page):
     # Use an actual calendar pair so the UI test stays independent of a fixed travel date.
     departure, other, back = page.evaluate("""async () => {
@@ -153,6 +200,7 @@ def exercise(page, url):
     page.screenshot(path=str(CACHE / "desktop.png"))
     assert page.locator(".card").count() > 0, "Download a calendar with py app.py first"
     print("Routes", page.locator(".count").inner_text())
+    verify_booking_links(page)
     verify_dates(page)
     page.fill("#destination", "JFK")
     assert page.locator(".card").count()
@@ -163,15 +211,18 @@ def exercise(page, url):
     page.locator('[data-act="save"]').first.click()
     page.locator('[data-act="detail"]').first.click()
     expect(page.locator('#calendar')).to_be_visible()
+    assert page.locator('#daily .dayrow').count() == page.locator('#daily .booking').count()
     page.screenshot(path=str(CACHE / "details.png"))
     page.locator('.days button:enabled').last.click()
     page.locator('[data-act="price"]').first.click()
     page.fill('[name="points"]', "25000")
     page.fill('[name="cash"]', "480")
     page.fill('[name="fees"]', "80")
+    page.fill('#quoteForm [name="url"]', 'https://example.org/my-offer')
     expect(page.locator('#preview')).to_contain_text("1.60p")
     page.click("#quoteForm .primary")
     expect(page.locator(".deal .figure").first).to_contain_text("1.60p")
+    expect(page.locator('.deal .booking a').first).to_have_attribute('href','https://example.org/my-offer')
     page.click('[data-act="deleteQuote"]')
     expect(page.locator("#bar")).to_be_hidden()
     print("Estimates",page.locator(".deal").count())
@@ -210,8 +261,11 @@ def exercise(page, url):
     page.click('nav a[href="#saved"]')
     page.reload(wait_until="networkidle")
     expect(page.locator(".card")).to_have_count(1)
+    expect(page.locator('.card .booking a').first).to_be_visible()
     page.click('nav a[href="#compare"]')
     expect(page.locator('#tripForm')).to_be_visible()
+    expect(page.locator('.matchrow .booking a').first).to_be_visible()
+    assert page.locator('.cashlist>div').count() == page.locator('.cashlist .booking').count()
     page.screenshot(path=str(CACHE / 'compare.png'))
     page.fill('#tripForm [name="back"]','')
     page.click('#tripForm button')

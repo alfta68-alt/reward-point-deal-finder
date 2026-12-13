@@ -46,7 +46,8 @@ export function compareTrips(inventory,query,transfers,values={},manual={},quote
     if(!groups.has(id)) groups.set(id,{id,origin:from,destination:to,awards:[],cash:[],seen:new Set()})
     const g=groups.get(id)
     const fingerprint=key(kind,o.origin,o.destination,o.provider,
-      kind==='cash'?[o.cash,o.name,!!o.eachWay]:[o.program,o.points,o.fees,o.operator])
+      kind==='cash'?[o.cash,o.name,!!o.eachWay]:[o.program,o.points,o.fees,o.operator],
+      o.uid||null,o.provider==='Local CSV'?[o.url,o.backUrl]:null)
     if(!g.seen.has(fingerprint)){
       g.seen.add(fingerprint)
       g[kind].push(o)

@@ -1,6 +1,7 @@
 import {icon} from './icons.js'
 import {compareTrips,suggestions} from './compare.js'
 import {makePlanner} from './budget.js'
+import {flightLinks,secureUrl} from './booking.js'
 import {partners, byId, CABINS, AMEX, COMBINE, REWARD, CHART, FARES, PROMOS, fareDate} from './catalog.js'
 import {asDate, today, day, loadInventory, filterRoutes, conversions, activeBonuses, amexCost, offers} from './model.js'
 
@@ -11,7 +12,19 @@ const num=n=>Number(n).toLocaleString('en-GB',{maximumFractionDigits:2})
 const gbp=n=>Number(n).toLocaleString('en-GB',{style:'currency',currency:'GBP',minimumFractionDigits:Number.isInteger(n)?0:2})
 const when=(date,long=false)=>new Date(date.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:long?'numeric':undefined,timeZone:'UTC'})
 const stamp=t=>new Date(t*1000).toLocaleString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
-const link=(url,label)=>/^https:\/\//i.test(url)?`<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ${icon('link',14)}</a>`:''
+const link=(url,label)=>secureUrl(url)?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ${icon('link',14)}</a>`:''
+function booking(o,route=null,cash=false,compact=false){
+  const row=route?{origin:route.origin,destination:route.destination,program:route.program,provider:route.provider,...o}:o
+  const destinations=flightLinks(row,cash)
+  if(!destinations.length)return '<small>No booking link supplied</small>'
+  const itinerary=[row.origin&&row.destination?row.origin+' → '+row.destination:row.title,
+    when(row.date,true),row.returnDate&&when(row.returnDate,true),row.cabin].filter(Boolean).join(' · ')
+  const anchors=(compact?destinations.slice(0,1):destinations).map(({url,label})=>{
+    const title=label+' · '+itinerary+' · Opens '+new URL(url).hostname+' in a new tab'
+    return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}" aria-label="${esc(title)}">${esc(label)} ${icon('link',14)}</a>`
+  })
+  return `<span class="booking">${anchors.join('')}</span>`
+}
 const button=(act,label,symbol='',style='outline',id='')=>`<button type="button" class="${style}" data-act="${act}" data-id="${esc(id)}" aria-label="${esc(label)}" title="${esc(label)}">${symbol?icon(symbol):''}${style.includes('only')?'':esc(label)}</button>`
 const opt=(v,label,current)=>`<option value="${esc(v)}" ${v===current?'selected':''}>${esc(label)}</option>`
 const empty=(heading,text,button='')=>`<div class="empty"><h3>${esc(heading)}</h3><p>${esc(text)}</p>${button}</div>`
@@ -310,12 +323,14 @@ function compareGroup(g,i){
       <form class="moneyform" data-group="${i}"><input type="number" min=".01" max="99999999" step=".01" aria-label="Cash price in pounds for ${esc(g.origin)} to ${esc(g.destination)}" placeholder="Cash fare £" value="${g.own||''}"><button class="outline">Apply</button>${g.own?button('resetCash','Reset','','text',i):''}</form>
     </div>
     ${g.cash.length?`<div class="cashlist">${g.cash.map(o=>`<div><b>${gbp(o.cash)}${o.eachWay?' each way':''}</b>
-      <span>${link(o.url,o.name)||esc(o.name)}</span><small>${esc(o.origin+' → '+o.destination)}${o.eachWay?' · excluded from ranking':''}</small></div>`).join('')}</div>`:''}
+      <span>${esc(o.name)}</span><small>${esc(o.origin+' → '+o.destination)}${o.eachWay?' · excluded from ranking':''}</small>
+      ${booking(o,null,true)}</div>`).join('')}</div>`:''}
     ${g.awards.length?`<div class="matchrow matchtitles"><span>Programme & source</span><span>Points + fees</span><span>All-Amex cost</span><span>Per point</span><span>Per Amex point</span></div>
       ${g.awards.map(o=>`<div class="matchrow">
         <div><b>${esc(name(o.program))}</b> ${o.guide?'<span class="chip c3">Guide</span>':o===g.best&&g.awards.filter(a=>!a.guide&&a[winner]).length>1?'<span class="chip c0">Best value</span>':''}
         <small>${esc(o.origin+' → '+o.destination)} · ${o.combined?'Two singles':o.guide?'Estimated price':o.uid?'Personal quote':o.points?'Reported fare':'Availability only'}</small>
-        <small>${link(o.url||byId[o.program]?.url,o.provider)||esc(o.provider)}${o.checked?' · '+when(o.checked):''}${o.operator?' · '+esc(o.operator):''}</small></div>
+        <small>${esc(o.provider)}${o.checked?' · '+when(o.checked):''}${o.operator?' · '+esc(o.operator):''}</small>
+        ${booking(o)}</div>
         <div data-field="Points + fees"><b>${range(o.points,o.peak)} ${o.points?units(o.program):''}</b><small>${o.fees==null?'Fees unknown':'+ '+gbp(o.fees)}</small></div>
         <div data-field="All-Amex cost">${range(o.amex,o.upperAmex)}<small>${o.amex?'UK points':'No known transfer'}</small></div>
         <div data-field="Per point" class="${winner==='pp'?'keyvalue':''}">${pence(o.pp)}</div>
@@ -403,6 +418,7 @@ function card(r){
       <div class="chips">${r.cabins.map(c=>`<span class="chip c${CABINS.indexOf(c)}">${esc(c)}</span>`).join('')}</div>
       <div class="availability">${icon('date',16)} ${dates}<i></i>${specific&&filters.returnDate?'Back '+when(filters.returnDate):num(r.days.length)+' date'+(r.days.length===1?'':'s')}</div>
       ${funding(r.program,r.cheapest,true)}
+      ${booking(r.cheapest,r,false,true)}
     </div>
     <div class="cost"><span>${cost(r,r.cheapest)}</span>
     <button type="button" aria-label="View ${esc(routeName(r))} dates" data-act="detail" data-id="${esc(r.id)}">${icon('arrow',21)}</button></div>
@@ -421,15 +437,16 @@ function renderValue(){
       <div class="grow"><h3>${esc(o.hotel||o.title||routeName(o))}</h3>
        <p>${esc(o.name||name(o.program))} · ${esc(o.cabin)} · ${when(o.date,true)}${o.returnDate?' – '+when(o.returnDate,true):''}</p>
        <p>${esc(o.provider)} · ${when(o.checked,true)}${o.gross?' · Gross, fees unknown':''}</p>
-       ${o.fareTime?'<p>SerpApi · same dates and cabin · '+stamp(o.fareTime)+'</p>':''}
+       ${o.fareTime?`<p>${booking(o,null,true)} · same dates and cabin · ${stamp(o.fareTime)}</p>`:''}
        ${o.cashName?`<p>${link(o.cashUrl,o.cashName)||esc(o.cashName)} · same dates and cabin</p>`:''}
        ${o.benchmark?`<p>${link(o.cashUrl,'Cash fare')} · ${when(o.cashDate,true)}${o.cashReturn?' – '+when(o.cashReturn,true):' · One way'}</p>`:''}
+       ${o.kind==='flight'?booking(o):''}
        ${funding(o.program,o)}
       </div>
       <div><b>${gbp(o.cash)} cash</b><p>${num(o.points)}${o.peak?'–'+num(o.peak):''} ${units(o.program)} ${o.fees!=null?'+ '+gbp(o.fees):''}</p>
          ${need?`<p>${o.peak?'Up to ':''}${num(need)} Amex pts</p>`:''}</div>
       <div class="figure">${o.value.toFixed(2)}${o.upper?'–'+o.upper.toFixed(2):''}p<small>per ${units(o.program)==='Avios'?'Avios':'point'}</small></div>
-      <div>${o.routeId?button('guide','View dates','right','text',JSON.stringify([o.routeId,o.cabin,o.date])):o.uid?button('deleteQuote','Remove','close','text',o.uid):link(o.url||byId[o.program]?.url,'Check')}</div>
+      <div>${o.routeId?button('guide','View dates','right','text',JSON.stringify([o.routeId,o.cabin,o.date])):o.uid?button('deleteQuote','Remove','close','text',o.uid):o.kind==='hotel'?link(o.url||byId[o.program]?.url,'Check'):''}</div>
      </article>`
   }
   $('tools').innerHTML=`<div class="toolbar"><h2>Value rankings</h2><div class="options"><select id="type" aria-label="Offer type">${[['','All comparisons'],['flight','Flight quotes'],['hotel','Hotel quotes'],['guide','Route estimates']].map(([k,l])=>opt(k,l,valueType)).join('')}</select>${button('quote','Add quote','plus','primary')}</div></div>`
@@ -478,7 +495,7 @@ function detail(r,preferred){
   modal(routeName(r),`<div class="origin">${esc(r.name)} · ${esc(r.provider)} · ${num(r.days.length)} reported dates</div>
     <div id="calendar"></div><div id="daily"></div>
     <div class="notice">${r.provider==='RewardFlights'?'Metro codes include nearby airports. Calendar entries are snapshots. Guide prices vary by date and airport.':'Prices and seats may change. Check all charges with the programme.'}</div>
-    <div class="modalActions">${button('routeWatch','Track route','bell')} ${link(r.url||byId[r.program]?.url||'https://seats.aero/','Check programme')}</div>`)
+    <div class="modalActions">${button('routeWatch','Track route','bell')}</div>`)
   calendar()
 }
 function monthDates(m){
@@ -513,6 +530,7 @@ function calendar(){
       <p>${o.points?num(o.points)+(o.peak?'–'+num(o.peak):'')+' '+units(r.program)+(o.fees!=null?' + '+gbp(o.fees):' · fees unknown'):'Price unavailable'}${o.guide?' · guide':''}</p>
       ${o.operator||o.seats||o.checked?`<p>${esc([o.operator,o.seats?o.seats+' seats':'',o.checked?'Checked '+when(o.checked,true):''].filter(Boolean).join(' · '))}</p>`:''}
       ${funding(r.program,o)||(need?`<p>${o.guide?'From ':''}${num(need)} Amex pts${canPay?' · Within budget at this price':''}</p>`:'')}
+      ${booking(o,r)}
       </div><div class="dayactions">${button('trip','Compare flights','swap','text',i)}${button('price','Add quote','plus','text',i)}</div></div>`
     }).join('')}
     ${hasGuide?`<p>${link(CHART,'Peak and off-peak estimates')} · ${opts.some(o=>o.combined&&o.guide)?'Returns double the London one-way guide. ':''}Verify the actual award price before comparing.</p>`:''}`
@@ -537,7 +555,8 @@ function quote(o={}){
     <label>Return (optional)<input type="date" name="returnDate" min="${todayISO()}" value="${o.returnDate||''}"></label>
     <label class="wide">Reward points<input type="number" name="points" min="1" max="999999999" value="${o.guide?'':o.points||''}" required></label>
     <label>Cash price (£)<input type="number" name="cash" min="0.01" step="0.01" max="99999999" required></label>
-    <label>Award fees (£)<input type="number" name="fees" min="0" step="0.01" max="99999999" value="${o.guide?'':o.fees?.toFixed(2)??''}" required></label></div><p id="preview"></p>`,'quoteForm','Save comparison')
+    <label>Award fees (£)<input type="number" name="fees" min="0" step="0.01" max="99999999" value="${o.guide?'':o.fees?.toFixed(2)??''}" required></label>
+    <label class="wide">Offer link (optional)<input type="url" name="url" maxlength="4096" placeholder="https://…"></label></div><p id="preview"></p>`,'quoteForm','Save comparison')
 }
 function walletModal(fromBudget){
   const ids=[...new Set([...partners.map(p=>p.id),...Object.keys(input?.programs||{}),...(input?.imports||[]).map(r=>r.program),...Object.keys(saved.balances)])].filter(id=>!byId[id]?.avios)
@@ -717,6 +736,11 @@ function submit(e){
     form.elements.returnDate.reportValidity()
     return
   }
+  if(form.id==='quoteForm' && data.url && !secureUrl(data.url)){
+    form.elements.url.setCustomValidity('Use an HTTPS link without a username or password.')
+    form.elements.url.reportValidity()
+    return
+  }
   dialog.close()
   switch(form.id){
     case 'dateForm':useFilters({...withoutDates(filters),...data});break
@@ -847,6 +871,7 @@ document.addEventListener('input',({target:t})=>{
   }
   if(t.form?.id==='dateForm') t.form.elements.until.setCustomValidity('')
   if(t.form?.id==='quoteForm'){
+    t.form.elements.url.setCustomValidity('')
     t.form.elements.returnDate.setCustomValidity('')
     const {cash,points,fees}=t.form.elements
     $('preview').textContent=cash.value && +points.value && fees.value?((cash.value-fees.value)*100/points.value).toFixed(2)+'p per point':''

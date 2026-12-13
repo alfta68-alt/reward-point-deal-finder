@@ -95,12 +95,14 @@ class SearchTests(TestCase):
     def test_cash_matching_and_cabin(self, get):
         leg = dict(departure_airport=dict(id="LHR", time=OUT+" 11:45"),
                    arrival_airport=dict(id="JFK"), travel_class="Business", airline="Carrier")
-        get.return_value = dict(best_flights=[dict(price=450, flights=[leg])],
+        link = "https://www.google.com/travel/flights?tfs=sample"
+        get.return_value = dict(search_metadata={"google_flights_url": link}, best_flights=[dict(price=450, flights=[leg])],
                                 other_flights=[dict(price=320, flights=[dict(leg, travel_class="Economy")]),
                                                dict(price=1, flights=[dict(leg, departure_airport=dict(id="LHR", time=BACK))])])
         result = search.cash_search("LHR", "JFK", OUT, BACK, "Business")
         row, = result["cash"]
         self.assertEqual((row["cash"], row["returnDate"]), (450, BACK))
+        self.assertEqual(row["url"], link)
         params = parse_qs(urlsplit(get.call_args.args[0]).query)
         self.assertEqual((params["return_date"], params["travel_class"]), ([BACK], ["3"]))
         search.cash_search("LHR", "JFK", OUT, "", "Business")

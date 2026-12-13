@@ -50,6 +50,9 @@ def cash_search(origin, dest, departure, back, cabin):
     payload = fetch("https://serpapi.com/search.json?" + urlencode(params))
     if payload.get("error"):
         raise ValueError("Cash search failed")
+    link = (payload.get("search_metadata") or {}).get("google_flights_url") or ""
+    if not link.startswith("https://www.google.com/travel/flights"):
+        link = "https://www.google.com/travel/flights"
     fares = []
     for result in payload.get("best_flights", []) + payload.get("other_flights", []):
         legs = result.get("flights") or []
@@ -64,7 +67,7 @@ def cash_search(origin, dest, departure, back, cabin):
         fares.append(dict(origin=start["id"], destination=end["id"], date=departure, returnDate=back or None,
                           cabin=cabin, currency="GBP", cash=result["price"], provider="Google Flights via SerpApi",
                           name=" / ".join(dict.fromkeys(leg.get("airline","Airline") for leg in legs)),
-                          url="https://www.google.com/travel/flights", checked=date.today().isoformat()))
+                          url=link, checked=date.today().isoformat()))
     return dict(cash=fares, rows=[])
 
 

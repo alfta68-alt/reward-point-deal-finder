@@ -210,7 +210,8 @@ export function offers(inventory,quotes) {
       const fare=fares.get(key(o))
       const useFare=fare && (!o.cash || fare.cash<o.cash)
       if(!useFare&&!o.cash&&!o.benchmark)continue
-      const id=JSON.stringify([key(o),r.provider,r.program,o.operator,o.points,o.fees,useFare?fare.cash:o.cash||o.benchmark])
+      const id=JSON.stringify([key(o),r.provider,r.program,o.operator,o.points,o.fees,useFare?fare.cash:o.cash||o.benchmark,
+        r.provider==='Local CSV'?o.url:null])
       if(seen.has(id))continue
       seen.add(id)
       flights.push(useFare?{...o,cash:fare.cash,cashUrl:fare.url,cashName:fare.name,benchmark:null,fareTime:null}:o)

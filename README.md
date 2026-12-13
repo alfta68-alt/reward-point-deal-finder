@@ -7,7 +7,7 @@ PointPilot runs locally and opens on a list of reward flights. Leave every searc
 Double-click **start.cmd**, or use PowerShell.
 
 ```powershell
-Set-Location 'C:\Programming\python\reward-point-deal-finder'
+Set-Location 'C:\Programming\python\Vibecoded\reward-point-deal-finder'
 py app.py
 ```
 
@@ -36,7 +36,18 @@ The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the termin
 2. Open **Travel dates** and choose **Date range** or **Specific dates**. Choose **Any dates** to browse all departures. **Cabin** restricts the dates and prices displayed.
 3. **Filters** adds programme, one-way or return, points currency and a price in the booking programme’s units. Choose **Up to** for a ceiling or **Exactly** for a fixed award price. A ceiling includes the lowest band of a guide. Exact matches require a quoted price. Entering an amount hides unpriced options. **Clear** resets the flight filters. The points budget has its own **Turn off** control.
 4. Switch between cards and list view. Sort by featured destinations, earliest date, lowest points, most dates or destination. Lowest points compares nominal programme units. Choose a trip type and currency first for closer comparisons. **Show more routes** reveals the next set.
-5. Open a card to browse months and select a highlighted date. Only the marked dates have a reported cabin. The first and last dates describe the range. Return offers show the inbound date beside each cabin. **Compare flights** opens that itinerary in Compare. **Add quote** opens a form for prices you have checked. **Check programme** opens the source or programme website.
+5. Open a card to browse months and select a highlighted date. Only the marked dates have a reported cabin. The first and last dates describe the range. Return offers show the inbound date beside each cabin. **Compare flights** opens that itinerary in Compare. **Add quote** opens a form for prices and an optional HTTPS offer link.
+
+### Open the airline or ticket seller
+
+Booking links open in a new tab so your filters and results stay in place. The link on a **Flights** or **Saved** card uses its displayed fare. Open the card and select a day for the links belonging to each cabin and itinerary. **Compare** and **Best value** also include links beside individual offers.
+
+- **Book with** opens the airline or points programme that issues the ticket. You may need to sign in, choose points instead of cash, and re-enter the airports, dates and cabin. For British Airways you can also open its [Reward Flight Finder](https://www.britishairways.com/travel/flightfinderhome/public/en_gb).
+- **Virgin reward seats** opens the [Virgin Atlantic calendar](https://www.virginatlantic.com/reward-flight-finder) for the advertised route and month. **Return seats** opens the reverse route in the return month. Select the exact day and check the price in the desired cabin.
+- **View listing** or **View fares** opens the airline page where the fare was found. Some pages list several offers. Two singles can have separate links. **Search Google Flights** opens a cash search, where you can choose a seller.
+- **Open offer** uses the link saved in your quote or the `url` column of `awards.local.csv`. Include that URL when adding a custom programme. If no award site is known, **Search cash fares** only checks cash options.
+
+PointPilot cannot reserve seats. Confirm the route, final price, taxes and availability on the seller's site before transferring points or paying.
 
 A route listing groups a directional airport or metro pair, programme and provider. The same journey can appear under multiple programmes. The count measures listings, not individual seats. Featured order is a curated mix of destinations, then routes with more reported dates.
 
