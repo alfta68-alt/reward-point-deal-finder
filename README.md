@@ -23,7 +23,7 @@ Flights displays current, dated cash and reward offers from airline websites and
 
 Select **Live verified only** to require flight numbers, a provider price, and a check within the last 30 minutes. Verified cash returns include flight numbers in both directions, and verified rewards require enough seats for the party. Compare and Best value use this verification standard. Route-only calendars, guide prices, personal quotes and local CSV entries do not feed flight listings.
 
-On **Flights**, use **Search by date** to open Compare. After a search, filter the results by destination, departure dates, cabin, trip type or payment type. Use the points budget or programme filters for rewards. The sort menu includes cash price, points cost and cash paid including award fees.
+On **Flights**, either location can be a city, country, continent or airport code. Enter **London** in From and **Europe** in To to browse London departures to European destinations. Enter **United Kingdom** or **UK** in From to include departures across the country. Use **Search by date** to carry both locations into Compare. Continental groupings use the general UN geographic regions. [UN M49 methodology](https://unstats.un.org/unsd/methodology/m49/overview/)
 
 **Travel dates** supports a range or individual departure days across months. An optional return date limits the results to matching trips. Open a flight to see its flight numbers, check time and booking link. Booking links open in a new tab.
 
@@ -41,7 +41,7 @@ Check the actual price before transferring. Plans include transfer minimums, inc
 
 ## Compare flights for set dates
 
-1. Enter three-letter airport or city codes, depart and return dates, cabin and party size. Leave the return date blank for a one-way search. Select **Compare** to query the configured cash providers and, if selected, Seats.aero.
+1. Enter a city, country, continent or airport code and choose travel dates, cabin and party size. Leave the return date blank for a one-way search. Select **Compare** to query the configured providers. Country and continent searches prioritise cities with the most routes in the airport directory. Google Flights and Seats.aero check up to 12 airports per side, and Skyscanner checks up to four city or airport pairs. **Route search coverage** reports these limits. Enter airport codes when using **Exact airports only**.
 2. Choose **Cash only**, **Points only** or **Cash or points**. Cash listings show the cheapest qualifying checked price for each route and date combination. With **Flexible dates**, pick a day from the cards to see that day's results.
 3. Use the additional filters for stops, journey duration, departure times and fare rules when the provider supplies those details. Optional bag and seat allowances affect the displayed trip estimate. The provider fare is also shown separately when allowances are added.
 4. A paired award return can consist of two checked one-way tickets. Compare labels these as **Two singles**.

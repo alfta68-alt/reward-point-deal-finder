@@ -7,7 +7,7 @@ const key=(...items)=>JSON.stringify(items)
 function tripFilter(places,query) {
   const match=term=>{
     const code=term.trim().toUpperCase()
-    if(/^[A-Z]{3}$/.test(code) && (query.strict || !places[code] && !Object.values(places).some(p=>p.search?.includes(code)))) return airport=>airport===code
+    if(query.strict && /^[A-Z]{3}$/.test(code)) return airport=>airport===code
     return matcher(term,places)
   }
   const start=match(query.origin),end=match(query.destination)

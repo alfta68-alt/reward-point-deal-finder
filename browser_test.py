@@ -55,12 +55,31 @@ def check_airline_offers(page, url):
     def published_feed(route):
         data=route.fetch().json()
         data.update(offline=False,pending=[],publishers={"fixture":{"url":fare["url"],"name":fare["provider"]}})
-        data["feeds"]["fixture"]=dict(fetched=now,value={"rows":[],"cash":[fare,dict(fare,cash=1,url="https://other.example/offers"),
+        data["feeds"]["fixture"]=dict(fetched=now,value={"rows":[],"cash":[fare,dict(fare,origin="MAN"),dict(fare,origin="JFK",destination="LHR"),
+                                                                         dict(fare,destination="CDG"),dict(fare,destination="MAD"),
+                                                                         dict(fare,origin="MAN",destination="CDG"),
+                                                                         dict(fare,cash=1,url="https://other.example/offers"),
                                                                          dict(fare,cash=2,eachWay=True)]})
         route.fulfill(json=data)
 
     page.route("**/api/data",published_feed)
     page.goto(url,wait_until="networkidle")
+    expect(page.locator('#cities option[value="United Kingdom"]')).to_have_count(1)
+    expect(page.locator('#cities option[value="Europe"]')).to_have_count(1)
+    page.fill("#origin","UK")
+    expect(page.locator(".card")).to_have_count(5)
+    page.fill("#origin","United States")
+    expect(page.locator(".card")).to_have_count(1)
+    expect(page.locator(".card .pair")).to_contain_text("JFK")
+    page.fill("#origin","London")
+    page.fill("#destination","Europe")
+    expect(page.locator(".card")).to_have_count(2)
+    expect(page.locator(".card").filter(has_text="JFK")).to_have_count(0)
+    expect(page.locator(".card").filter(has_text="MAN")).to_have_count(0)
+    page.fill("#destination","Paris")
+    expect(page.locator(".card")).to_have_count(1)
+    expect(page.locator(".card .pair")).to_contain_text("CDG")
+    page.fill("#destination","USA")
     expect(page.locator(".card")).to_have_count(1)
     expect(page.locator(".card")).to_contain_text("Airline-published offer")
     expect(page.locator(".card .cost")).to_contain_text("499")
@@ -112,8 +131,8 @@ def check_verified_workflow(page, url):
     page.route("**/api/data",feeds)
     page.route("**/api/compare",comparison)
     page.goto(url+"#compare",wait_until="networkidle")
-    page.fill('[name="origin"]',"LHR")
-    page.fill('[name="destination"]',"JFK")
+    page.fill('[name="origin"]',"London")
+    page.fill('[name="destination"]',"USA")
     page.fill('[name="date"]',date_out)
     page.click('#tripForm button[type="submit"]')
     expect(page.locator(".cashlist")).to_contain_text("BA117")
@@ -122,6 +141,7 @@ def check_verified_workflow(page, url):
     expect(page.locator(".matchrow:not(.matchtitles)")).to_have_count(1)
     expect(page.locator(".matchrow:not(.matchtitles)")).to_contain_text("VS3")
     assert requests[0]["seats"] is True
+    assert requests[0]["origin"]=="London" and requests[0]["destination"]=="USA"
 
     page.click('nav a[href="#flights"]')
     expect(page.locator(".card")).to_have_count(2)

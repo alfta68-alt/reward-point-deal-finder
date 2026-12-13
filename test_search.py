@@ -14,6 +14,7 @@ import airlines
 import feeds
 import search
 import skyscanner
+from locations import resolve_location
 
 TODAY = date.today()
 OUT = (TODAY + timedelta(days=30)).isoformat()
@@ -75,8 +76,11 @@ class SearchTests(TestCase):
         feeds_mock.snapshot.return_value = dict(feeds={
             "virgin": {"value": {"links": [ROUTE]}},
             "calendar": {"value": {"places": {
-                "LON": {"name": "London", "search": ["LHR"]},
-                "NYC": {"name": "New York", "search": ["JFK"]}}}}})
+                "LON": {"name": "London", "country":"United Kingdom", "search": ["LHR", "LGW"]},
+                "MAN": {"name": "Manchester", "country":"United Kingdom"},
+                "PAR": {"name": "Paris", "country":"France", "search": ["CDG","ORY"]},
+                "NYC": {"name": "New York", "country":"United States", "search": ["JFK"]},
+                "BOS": {"name": "Boston", "country":"United States"}}}}})
         self.search = search.Search(feeds_mock)
         self.addCleanup(self.search.pool.shutdown)
         self.query = dict(origin="LHR", destination="JFK", date=OUT, back=BACK, cabin="Economy")
@@ -114,6 +118,19 @@ class SearchTests(TestCase):
         self.assertTrue(all(call.args[-1] == 3 for call in google.call_args_list))
         self.assertEqual(sky.call_args_list[1].args[-2:], (3, True))
         self.assertTrue(result["results"]["Skyscanner · " + OUT]["value"]["partial"])
+
+    @patch.dict(os.environ, SERPAPI_KEY="example", SKYSCANNER_API_KEY="")
+    @patch("search.cash_search", return_value={"rows":[],"cash":[]})
+    def test_country_and_city_searches_resolve_at_provider(self, cash):
+        self.search.run(dict(self.query,origin="UK",destination="New York",cash=True))
+        self.assertEqual(cash.call_args.args[:2], ("LHR,LGW,MAN","JFK"))
+        self.assertEqual(resolve_location("USA",self.search.feeds.snapshot()["feeds"]["calendar"]["value"]["places"]),
+                         (["NYC","BOS"],["JFK","BOS"]))
+        self.search.run(dict(self.query,origin="London",destination="Europe",cash=True))
+        self.assertEqual(cash.call_args.args[:2], ("LHR,LGW","MAN,CDG,ORY"))
+        with self.assertRaises(ValueError):
+            self.search.run(dict(self.query,origin="London",strict=True,cash=True))
+        self.assertEqual(resolve_location("LHR", {}, True), (["LHR"],["LHR"]))
 
     @patch("skyscanner.time.sleep")
     @patch("skyscanner.request")

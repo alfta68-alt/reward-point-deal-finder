@@ -71,11 +71,20 @@ export function fareSortPrice(row, sort, cashOnly=false){
 export function matcher(query, places) {
   const q = norm(query)
   if (!q) return () => true
+  const countryMatches=Object.entries(places).filter(([,p])=>
+    norm(p.country)===q || (p.countryAliases||[]).includes(q))
+  if(countryMatches.length){
+    const countryCodes=new Set(countryMatches.map(([code])=>code))
+    return code=>countryCodes.has(code)
+  }
+  const continentCodes=new Set(Object.entries(places)
+    .filter(([,p])=>norm(p.continent)===q).map(([code])=>code))
+  if(continentCodes.size)return code=>continentCodes.has(code)
   const exact = q.length === 3 && (places[q.toUpperCase()] || Object.values(places).some(x=>x.search?.includes(q.toUpperCase())))
   const matching = new Set(Object.entries(places).filter(([code,p])=>{
     const aliases = [code,...(p.search || [])]
     if (exact) return aliases.some(x=>norm(x)===q)
-    return [...aliases,p.name,p.country].some(x=>norm(x).includes(q))
+    return [...aliases,p.name,p.country,...(p.countryAliases||[])].some(x=>norm(x).includes(q))
   }).map(([code])=>code))
   return code=>matching.has(code)
 }
@@ -83,7 +92,11 @@ export function matcher(query, places) {
 export function loadInventory(input, searches={}) {
   const {calendar, rates, rooms} = input.feeds
   const cal = calendar?.value
-  const places = {...cal?.places}
+  const places=Object.fromEntries(Object.entries(cal?.places||{}).map(([code,place])=>[code,{
+    ...place,continent:input.countryContinents?.[norm(place.country)],
+    countryAliases:Object.entries(input.countryAliases||{})
+      .filter(([,country])=>norm(country)===norm(place.country)).map(([alias])=>alias)
+  }]))
   const routes = new Map(), cashRoutes=new Map(), hotels = [], cashFares=[]
   const start = today()
   // Link airport-level listings to metro names while retaining their actual airport codes.

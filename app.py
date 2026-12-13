@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 from feeds import Feeds, ROOT, SOURCES
+from locations import COUNTRY_ALIASES, COUNTRY_CONTINENTS
 from search import Search
 
 WEB = ROOT / "web"
@@ -69,6 +70,8 @@ class Handler(BaseHTTPRequestHandler):
                               if name in ("calendar", "rates", "bonuses", "rooms") or name in SOURCES}
             state.pop("imports", None)
             state.pop("cash", None)
+            state["countryAliases"] = COUNTRY_ALIASES
+            state["countryContinents"] = COUNTRY_CONTINENTS
             return self.reply(json.dumps(state, separators=(",", ":")).encode(), "application/json")
         target = (WEB / (path[1:] or "index.html")).resolve()
         if not target.is_relative_to(WEB) or not target.is_file():

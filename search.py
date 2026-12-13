@@ -1,5 +1,6 @@
 """Bounded, on-demand searches for a selected trip. No URL is accepted from the browser."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 import os
 import math
@@ -7,9 +8,11 @@ import re
 from threading import Lock
 import time
 import unicodedata
+from itertools import islice, product
 from urllib.parse import quote, urlencode, urlsplit
 
 from feeds import CABINS, PROGRAMMES, fetch
+from locations import resolve_location
 from skyscanner import search as skyscanner_search
 
 
@@ -88,17 +91,19 @@ def seats_search(origin, dest, departure, sources, key, cabin, travellers):
                   end_date=departure, take=1000, sources=",".join(sources))
     payload = fetch("https://seats.aero/partnerapi/search?" + urlencode(params), key)
     letter = next(code for code, label in CABINS.items() if label==cabin)
+    origins, destinations = set(origin.split(",")), set(dest.split(","))
     available = [record for record in payload["data"] if record.get(letter+"Available")
                  and record.get("ID") and record.get("Date")==departure
-                 and record.get("Route", {}).get("OriginAirport")==origin
-                 and record.get("Route", {}).get("DestinationAirport")==dest]
+                 and record.get("Route", {}).get("OriginAirport") in origins
+                 and record.get("Route", {}).get("DestinationAirport") in destinations]
     rows, failed = [], False
     for record in available[:8]:
         try:
             detail = fetch("https://seats.aero/partnerapi/trips/" + quote(record["ID"], safe="") + "?min_cabin_pct=100", key)
             trips = detail if isinstance(detail, list) else detail["data"]
             for trip in trips:
-                row = seat_trip(trip, origin, dest, departure, cabin, travellers)
+                route = record["Route"]
+                row = seat_trip(trip, route["OriginAirport"], route["DestinationAirport"], departure, cabin, travellers)
                 if row:
                     rows.append(row)
         except (OSError, TypeError, KeyError, ValueError, AttributeError) as exc:
@@ -225,18 +230,33 @@ class Search:
             raise ValueError("Invalid trip")
         snapshot = self.feeds.snapshot()
         feeds = snapshot["feeds"]
-        places = feeds.get("calendar",{}).get("value",{}).get("places",{})
+        directory = feeds.get("calendar",{}).get("value",{})
+        places = directory.get("places", {})
         jobs = {}
         coverage = {}
-        codes = all(re.fullmatch("[A-Z]{3}", s) for s in (origin,dest))
-        nearby = params.get("strict") is False
-        def airport_list(code):
-            if nearby:
-                for metro, place in places.items():
-                    aliases = [a for a in place.get("search", []) if re.fullmatch("[A-Z]{3}", a)]
-                    if code == metro or code in aliases:
-                        return ",".join(dict.fromkeys([code, *aliases[:7]]))
-            return code
+        strict = params.get("strict") is True
+        route_counts = Counter(code for pair in directory.get("routes", {}) for code in pair.split("-"))
+        origins, outbound_airports = resolve_location(origin, places, strict, route_counts)
+        destinations, inbound_airports = resolve_location(dest, places, strict, route_counts)
+        if not (origins and destinations):
+            return {"results": {}, "errors": [], "coverage": {"Locations": "Select a city, country or continent from the suggestions, or enter an airport code."}}
+        def exclude_same_city(targets, airports, excluded):
+            excluded = set(excluded)
+            return ([code for code in targets if not set(resolve_location(code, places)[1]) <= excluded],
+                    [code for code in airports if code not in excluded])
+
+        if len(origins)==1 and len(destinations)>1:
+            destinations,inbound_airports=exclude_same_city(destinations,inbound_airports,outbound_airports)
+        elif len(destinations)==1 and len(origins)>1:
+            origins,outbound_airports=exclude_same_city(origins,outbound_airports,inbound_airports)
+        # Keep country-level searches within a bounded number of provider calls and airports.
+        pairs = list(islice(((a,b) for a,b in product(origins, destinations) if a != b), 5))
+        if len(outbound_airports)>12 or len(inbound_airports)>12:
+            coverage["Airport coverage"] = "The live search checks up to 12 airports at each end. Flights can browse all published offers."
+        origin_codes = ",".join(outbound_airports[:12])
+        dest_codes = ",".join(inbound_airports[:12])
+        if params.get("cash") is True and os.getenv("SKYSCANNER_API_KEY") and len(pairs)>4:
+            coverage["Skyscanner"] = "This search checks the first four city or airport pairs."
 
         for offset in range(-flex, flex + 1):
             out_date = date.fromisoformat(departure) + timedelta(days=offset)
@@ -245,16 +265,18 @@ class Search:
             outbound = out_date.isoformat()
             inbound = (date.fromisoformat(back) + timedelta(days=offset)).isoformat() if back else None
             suffix = "" if not flex else " · " + outbound
-            if params.get("seats") is True and codes and self.feeds.sources.get("seats"):
+            if params.get("seats") is True and self.feeds.sources.get("seats"):
                 selected = tuple(self.feeds.sources["seats"])
-                jobs["Seats.aero outbound"+suffix] = (seats_search,origin,dest,outbound,selected,self.feeds.key,cabin,travellers)
+                jobs["Seats.aero outbound"+suffix] = (seats_search,origin_codes,dest_codes,outbound,selected,self.feeds.key,cabin,travellers)
                 if inbound:
-                    jobs["Seats.aero return"+suffix] = (seats_search,dest,origin,inbound,selected,self.feeds.key,cabin,travellers)
-            if params.get("cash") is True and codes:
+                    jobs["Seats.aero return"+suffix] = (seats_search,dest_codes,origin_codes,inbound,selected,self.feeds.key,cabin,travellers)
+            if params.get("cash") is True:
                 if os.getenv("SERPAPI_KEY"):
-                    jobs["Google Flights"+suffix] = (cash_search,airport_list(origin),airport_list(dest),outbound,inbound,cabin,travellers)
+                    jobs["Google Flights"+suffix] = (cash_search,origin_codes,dest_codes,outbound,inbound,cabin,travellers)
                 if os.getenv("SKYSCANNER_API_KEY"):
-                    jobs["Skyscanner"+suffix] = (skyscanner_search,origin,dest,outbound,inbound,cabin,travellers,nearby)
+                    for start, end in pairs[:4]:
+                        pair_label = "" if len(pairs)==1 else f" · {start}–{end}"
+                        jobs["Skyscanner"+suffix+pair_label] = (skyscanner_search,start,end,outbound,inbound,cabin,travellers,not strict)
         results, errors = {}, []
         pending = {}
         with self.lock:

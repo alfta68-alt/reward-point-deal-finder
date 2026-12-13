@@ -63,6 +63,16 @@ function saveSession(key,value){
 function saveFlightView(){
   saveSession('pointpilot-flights',{filters,sort,layout})
 }
+function fillLocationSuggestions(places){
+  const names=new Map()
+  for(const place of Object.values(places)){
+    if(place.name && !names.has(place.name))names.set(place.name,place.country?'City · '+place.country:'City')
+    if(place.country)names.set(place.country,'Country')
+    if(place.continent)names.set(place.continent,'Continent')
+  }
+  $('cities').innerHTML=[...names].sort(([a],[b])=>a.localeCompare(b))
+    .map(([name,label])=>opt(name,label)).join('')
+}
 const city=code=>inventory.places[code]?.name || code
 const country=code=>inventory.places[code]?.country || ''
 const name=id=>byId[id]?.name || input?.programs[id] || id
@@ -166,8 +176,7 @@ async function refresh(force=false){
         renderedSnapshot=snapshot
         inventory=loadInventory(input,routeData)
         bonus=activeBonuses(input.feeds.bonuses)
-        $('cities').innerHTML=Object.entries(inventory.places).sort((a,b)=>a[1].name.localeCompare(b[1].name))
-          .map(([code,p])=>opt(p.name,code+' · '+(p.country||''))).join('')
+        fillLocationSuggestions(inventory.places)
       }
       updateAlerts()
       updateTravelAlerts()
@@ -324,8 +333,8 @@ function drawCompareForm(){
   const live=input.searchCash||[]
   const menu=(values,current)=>values.map(([key,label])=>opt(key,label,String(current))).join('')
   form.innerHTML=`<form id="tripForm" class="panel compare-form">
-    <label>From<input name="origin" value="${esc(q.origin)}" placeholder="Anywhere" list="cities" maxlength="60"></label>
-    <label>To<input name="destination" value="${esc(q.destination)}" placeholder="Anywhere" list="cities" maxlength="60"></label>
+    <label>From<input name="origin" value="${esc(q.origin)}" placeholder="e.g. London or UK" list="cities" maxlength="60" required></label>
+    <label>To<input name="destination" value="${esc(q.destination)}" placeholder="e.g. Europe or Paris" list="cities" maxlength="60" required></label>
     <label>Departure<input type="date" required name="date" min="${today()}" value="${q.date}"></label>
     <label>Return (optional)<input type="date" name="back" min="${asDate(Date.parse(q.date)+day)}" value="${q.back}"></label>
     <label>Cabin<select name="cabin">${CABINS.map(c=>opt(c,c,q.cabin)).join('')}</select></label>
@@ -350,7 +359,7 @@ function drawCompareForm(){
     <div class="compare-checks">
       <label><input type="checkbox" name="strict" ${q.strict?'checked':''}> Exact airports only</label>
       ${input.searchSeats?`<label><input type="checkbox" name="seats" ${q.seats?'checked':''}> Verify reward seats with Seats.aero</label>`:''}
-      <span>${live.length?'Cash searches check '+esc(live.join(' and '))+'. Searches and itinerary lookups use API quota.':'See README.md to connect a verified cash provider.'}</span>
+      <span>${live.length?'Cash searches check '+esc(live.join(' and '))+'. Country and continent searches check multiple airports and use API quota.':'Search by city, country, continent or airport code. See README.md to connect a verified provider.'}</span>
     </div>
   </form>`
   const controls=$('tripForm').elements
@@ -358,10 +367,13 @@ function drawCompareForm(){
   $('tripForm').onsubmit=e=>{
     e.preventDefault()
     const f=Object.fromEntries(new FormData(e.target))
-    const clean=s=>s.trim().length===3?s.trim().toUpperCase():s.trim()
-    const origin=clean(f.origin), destination=clean(f.destination)
-    if(![origin,destination].every(s=>/^[A-Z]{3}$/.test(s))){
-      toast('Enter three-letter airport or city codes for both ends of the trip.')
+    const origin=f.origin.trim(), destination=f.destination.trim()
+    if(!origin || !destination){
+      toast('Enter a city, country, continent or airport in both fields.')
+      return
+    }
+    if(f.strict && ![origin,destination].every(s=>/^[A-Z]{3}$/i.test(s))){
+      toast('Enter airport codes or turn off Exact airports only.')
       return
     }
     trip={...trip,origin,destination,date:f.date,back:f.back,cabin:f.cabin,strict:!!f.strict,
@@ -454,7 +466,7 @@ function renderCompare(){
   const coverageRows=Object.entries(coverage).map(([label,state])=>`<p>${esc(label)} · ${esc(state)}</p>`)
   for(const provider of input.searchCash||[]){
     if(q.payment!=='points' && !scan.some(([label])=>label.startsWith(provider)) && !searchIssue){
-      coverageRows.push(`<p>${esc(provider)} · ${isScanning?'Checking':'Use airport codes and select Compare'}</p>`)
+      coverageRows.push(`<p>${esc(provider)} · ${isScanning?'Checking':'Select Compare to check this provider'}</p>`)
     }
   }
   $('tools').innerHTML=`<div class="compare-meta">${esc(status.join(' · '))} ${button('sources','Sources','info','text')}</div>
@@ -476,7 +488,7 @@ function renderCompare(){
     empty(comparisonSubmitted?'No verified flights found':'Search for a flight',
       input.offline?'Offline mode shows only recent verified results from this tab.':
       !(input.searchCash?.length||input.searchSeats)?'Browse offers published by airlines, or connect a provider for live verification.':
-      'Enter airport codes and travel dates. Verified results require a current quote with flight numbers.',
+      'Choose your locations and travel dates. Verified results require a current quote with flight numbers.',
       inventory.advertisedCount?button('browseOffers','Browse airline offers','plane','primary'):'')}
     ${listSize<tripGroups.length?button('moreTrips','Show more routes','plus'):''}
     ${otherDates.length?`<div class="nearby"><h3>Other published dates</h3><p>Choose a different trip to run a new comparison.</p><div>
