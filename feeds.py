@@ -274,7 +274,7 @@ class Feeds:
     def snapshot(self, force=False):
         now = time.time()
         with self.lock:
-            for name in ["calendar", "rates", "bonuses", *(["rooms"] if "rooms" in self.sources else [])]:
+            for name in ["calendar", "rates", "bonuses", *SOURCES, *(["rooms"] if "rooms" in self.sources else [])]:
                 cooldown = PUBLIC_INTERVALS.get(name, INVENTORY_INTERVAL)
                 if force and name in PUBLIC_INTERVALS:
                     cooldown = min(cooldown, 300 if name in SOURCES else 60)

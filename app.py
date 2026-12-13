@@ -11,7 +11,7 @@ from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-from feeds import Feeds, ROOT
+from feeds import Feeds, ROOT, SOURCES
 from search import Search
 
 WEB = ROOT / "web"
@@ -66,8 +66,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/data":
             state = self.server.feeds.snapshot(self.headers.get("X-Refresh") == "yes")
             state["feeds"] = {name: feed for name, feed in state["feeds"].items()
-                              if name in ("calendar", "rates", "bonuses", "rooms")}
-            state["publishers"] = {}
+                              if name in ("calendar", "rates", "bonuses", "rooms") or name in SOURCES}
             state.pop("imports", None)
             state.pop("cash", None)
             return self.reply(json.dumps(state, separators=(",", ":")).encode(), "application/json")

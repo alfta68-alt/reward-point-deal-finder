@@ -152,7 +152,7 @@ async function refresh(force=false){
       const payload=await response.json()
       const now=Date.now()/1000
       const feedDates=Object.entries(payload.feeds).map(([name,value])=>[name,value.fetched,
-        now-value.fetched<=(name==='bonuses'?86400:172800)])
+        now-value.fetched<(payload.publishers?.[name]?1800:name==='bonuses'?86400:172800)])
       const snapshot=JSON.stringify([today(),payload.pending,payload.errors,
         feedDates,
         Object.entries(routeData).filter(([,entry])=>freshSearch(entry)).map(([key,entry])=>[
@@ -191,7 +191,7 @@ async function refresh(force=false){
 function render(){
   const views={
     compare:['Compare flights','Search for recently verified cash and reward flights.'],
-    flights:['Find flights','Browse verified fares from your latest provider search.'],
+    flights:['Find flights','Browse dated airline offers and fares verified by connected providers.'],
     value:['Best value per point','Compare cash savings in pence per point, after known fees.'],
     alerts:['Alerts & transfers','Find transfer bonuses and keep an eye on the routes you want.'],
     saved:['Saved routes','Your bookmarked routes, with their latest reported cabin availability.']
@@ -475,8 +475,9 @@ function renderCompare(){
   $('results').innerHTML=`${tripGroups.slice(0,listSize).map(compareGroup).join('')||
     empty(comparisonSubmitted?'No verified flights found':'Search for a flight',
       input.offline?'Offline mode shows only recent verified results from this tab.':
-      !(input.searchCash?.length||input.searchSeats)?'Connect an authorised flight provider to search for verified fares.':
-      'Enter airport codes and travel dates. Listings require a current provider quote with flight numbers.')}
+      !(input.searchCash?.length||input.searchSeats)?'Browse offers published by airlines, or connect a provider for live verification.':
+      'Enter airport codes and travel dates. Verified results require a current quote with flight numbers.',
+      inventory.advertisedCount?button('browseOffers','Browse airline offers','plane','primary'):'')}
     ${listSize<tripGroups.length?button('moreTrips','Show more routes','plus'):''}
     ${otherDates.length?`<div class="nearby"><h3>Other published dates</h3><p>Choose a different trip to run a new comparison.</p><div>
       ${otherDates.map((o,i)=>button('alternate',o.origin+' → '+o.destination+' · '+when(o.date)+(o.returnDate?' – '+when(o.returnDate):'')+(o.points?' · Points':' · Cash'),'','outline',i)).join('')}
@@ -530,6 +531,10 @@ function compareGroup(g){
 function flightNumbers(row){
   return esc(row.flightNumbers.join(', ')+(row.returnFlightNumbers?.length?' · Return '+row.returnFlightNumbers.join(', '):''))
 }
+function fareSource(row){
+  const source=row.airlinePublished?'Airline-published offer':flightNumbers(row)
+  return source+' · Checked '+stamp(row.fetched)
+}
 
 function renderFlights(){
   const isSaved=tab==='saved'
@@ -574,20 +579,23 @@ function renderFlights(){
     ${active?button('reset','Clear','','text'):''}</div>
     <div class="options">${!isSaved?button('watch','Track search','bell','outline track'):''}
     ${!isSaved?`<select id="payment" aria-label="Payment type">${[['both','Cash or points'],['cash','Cash only'],['points','Points only']].map(([k,v])=>opt(k,v,f.payment)).join('')}</select>`:''}
+    ${!isSaved?`<label class="verified-filter"><input id="verifiedOnly" type="checkbox" ${f.verifiedOnly?'checked':''}> Live verified only</label>`:''}
     ${!isSaved?button('compareCash','Search by date','date'):''}
     <label class="sort">${icon('sort',16)}<select aria-label="Sort routes" id="sort">${[['popular','Featured'],['soon','Soonest'],...(f.payment!=='cash'?[['cost','Lowest points cost'],['outlay','Lowest cash incl. points bookings']]:[]),...(f.payment!=='points'?[['cash','Lowest cost (cash only)']]:[]),['availability','Most dates'],['name','Destination A–Z']].map(([k,v])=>opt(k,v,sort)).join('')}</select></label>
     <div class="toggle">${['grid','list'].map(k=>button(k,k+' view',k,'only '+(layout===k?'chosen':''))).join('')}</div></div>
     </div>${unavailable.map(id=>`<div class="notice">${esc(id.split('|').slice(0,3).join(' · '))} · No recent availability ${button('save','Remove','','text',id)}</div>`).join('')}`
   if (!n) {
-    $('results').innerHTML=input?.pending.length&&!inventory.routes.length?empty('Checking feeds…','The calendar will appear here automatically.'):
+    $('results').innerHTML=input?.pending.length&&!inventory.routes.length?empty('Checking airline offers…','Available offers will appear as each airline responds.'):
       isSaved?empty('No available saved routes','Use the bookmark on any route to save it here.',button('home','Explore flights','plane','primary')):
-      f.payment==='cash'?empty('No verified cash fares','Search your route and dates for a current provider quote.',button('compareCash','Search by date','date','primary')):
+      f.verifiedOnly?empty('No verified flights','Run an exact-date search with a connected provider or browse published offers.',button('browseOffers','Browse airline offers','plane','primary')):
+      f.payment==='cash'?empty('No matching cash fares','Try other dates, airports or cabins.',button('compareCash','Search by date','date','primary')):
       saved.budget?empty('No priced routes fit this budget','Adjust your points or filters. Unpriced routes are hidden.',button('clearBudget','Turn off budget','','primary')):
       active?empty('No matching routes','Try a wider date range or a different cabin.',button('reset','Clear filters','','primary')):
-      empty('No verified flights','Search a route and dates to load current provider results.',button('compareCash','Search by date','date','primary'))
+      empty('No current flight offers','Refresh airline sources or search for specific dates.',button('refresh','Refresh sources','refresh','primary'))
     return
   }
-  $('results').innerHTML=`<div class="cards ${layout}">${visible.slice(0,page).map(card).join('')}</div>
+  $('results').innerHTML=`${visible.some(r=>r.cheapest.airlinePublished)?'<p class="browse-note">Airline-published offers show the advertised fare. Check availability and the final price on the airline’s site.</p>':''}
+    <div class="cards ${layout}">${visible.slice(0,page).map(card).join('')}</div>
     ${page<n?`<div class="more">${button('more','Show more routes','plus')}<span>Showing ${num(page)} of ${num(n)}</span></div>`:''}`
 }
 function photo(r){
@@ -612,7 +620,7 @@ function card(r){
       <div class="origin">From ${esc(city(r.origin))} <span>·</span> ${esc(r.name)}${r.cashOnly?' · Cash fare':''}</div>
       <div class="chips">${r.cabins.map(c=>`<span class="chip c${CABINS.indexOf(c)}">${esc(c)}</span>`).join('')}</div>
       <div class="availability">${icon('date',16)} ${dates}<i></i>${specific&&filters.returnDate?'Back '+when(filters.returnDate):num(r.days.length)+' date'+(r.days.length===1?'':'s')}</div>
-      <div class="origin">${flightNumbers(r.cheapest)} · Checked ${stamp(r.cheapest.fetched)}</div>
+      <div class="origin">${fareSource(r.cheapest)}</div>
       ${funding(r.program,r.cheapest,true)}
       ${booking(r.cheapest,r,r.cashOnly,true)}
     </div>
@@ -720,7 +728,7 @@ function calendar(){
       const canPay=plan(r.program,o.points)
       return `<div class="dayrow">
       <div><b>${esc(o.cabin)}</b>
-      <p>${flightNumbers(o)} · Checked ${stamp(o.fetched)}</p>
+      <p>${fareSource(o)}</p>
       ${o.returnDate?'<p>Returning '+when(o.returnDate,true)+(o.combined?' · Two singles':'')+'</p>':''}
       <p>${r.cashOnly?gbp(o.cash)+(o.travellers>1?' for '+o.travellers+' travellers':' · Cash fare'):
         num(o.points)+' '+units(r.program)+(o.fees!=null?' + '+gbp(o.fees):' · fees unknown')}</p>
@@ -753,9 +761,10 @@ function walletModal(fromBudget){
    </details>`,'walletForm','Save changes')
 }
 function sources(){
-  const feeds=['calendar','bonuses','rates','rooms']
-  const titles=['RewardFlights airport directory','UK bonus tracker','Frankfurter FX','Rooms.aero']
-  const urls=[REWARD,PROMOS,'https://frankfurter.dev/','https://developers.seats.aero/reference/rooms-getting-started']
+  const publishers=Object.entries(input?.publishers||{})
+  const feeds=['calendar','bonuses','rates','rooms',...publishers.map(([key])=>key)]
+  const titles=['RewardFlights airport directory','UK bonus tracker','Frankfurter FX','Rooms.aero',...publishers.map(([,p])=>p.name)]
+  const urls=[REWARD,PROMOS,'https://frankfurter.dev/','https://developers.seats.aero/reference/rooms-getting-started',...publishers.map(([,p])=>p.url)]
   const connected=[...(input?.searchCash||[]),...(input?.searchSeats?['Seats.aero']:[])]
   modal('Data sources',`<p>Flight search providers · ${esc(connected.join(', ')||'None connected. See README.md for setup.')}</p>
   ${feeds.map((k,i)=>{
@@ -766,7 +775,7 @@ function sources(){
     ${data?.value.failed?.length?' · failed for '+esc(data.value.failed.join(', ')):''}
     </p></div>`
   }).join('')}
-  <p>Standard ${link(AMEX,'Amex UK')} and ${link(COMBINE,'Avios')} transfer rates. Flight listings require provider flight numbers and a recent availability check.</p>
+  <p>Standard ${link(AMEX,'Amex UK')} and ${link(COMBINE,'Avios')} transfer rates. Live verified results require provider flight numbers and a recent availability check.</p>
   ${button('refresh','Refresh sources','refresh','primary')}`)
 }
 function showFilters(){
@@ -939,6 +948,12 @@ function submit(e){
 function act(action,id){
   const close=()=>dialog.close()
   switch(action){
+    case 'browseOffers':
+      if(tab==='compare' && comparisonSubmitted){
+        useFilters({payment:trip.payment,origin:trip.origin,destination:trip.destination,cabin:trip.cabin,
+          departures:[activeDeparture||trip.date],returnDate:calendarDays.find(d=>d.date===activeDeparture)?.back||trip.back})
+      }else useFilters({...filters,verifiedOnly:false})
+      break
     case 'compareCash':{
       setTrip({origin:filters.origin||'',destination:filters.destination||'',
         date:filters.departures?.[0]||filters.from||today(),returnDate:filters.returnDate,
@@ -1033,6 +1048,7 @@ document.addEventListener('change',({target:t})=>{
     case 'cabin':filters.cabin=t.value;page=12;saveFlightView();renderFlights();break
     case 'sort':sort=t.value;page=12;saveFlightView();renderFlights();break
     case 'payment':useFilters({...filters,payment:t.value});$('payment')?.focus();break
+    case 'verifiedOnly':useFilters({...filters,verifiedOnly:t.checked});$('verifiedOnly')?.focus();break
     case 'month':changeMonth(t.value);break
     case 'type':valueType=t.value;page=12;renderValue();break
     case 'wallet':wallet=t.value;amount=saved[wallet]||10000;category='';renderAlerts();break

@@ -21,6 +21,34 @@ export function verifiedFlight(row,now=Date.now()/1000){
   return Number.isSafeInteger(row.travellers) && row.travellers>0 && Number.isFinite(row.cash) && row.cash>0
 }
 
+export function publishedOffer(row,now=Date.now()/1000){
+  return row.airlinePublished===true && Number.isFinite(row.fetched) &&
+    row.fetched<=now+60 && now-row.fetched<1800 &&
+    (row.points>0 || row.cash>0) && !row.eachWay
+}
+
+function airlineOffers(input,now){
+  const offers=[]
+  for(const [name,publisher] of Object.entries(input.publishers||{})){
+    const feed=input.feeds[name]
+    if(!feed || now-feed.fetched>=1800)continue
+    const host=new URL(publisher.url).hostname
+    for(const row of [...feed.value.rows,...feed.value.cash]){
+      if(row.provider!==publisher.name || !CABINS.includes(row.cabin) ||
+          !/^[A-Z]{3}$/.test(row.origin) || !/^[A-Z]{3}$/.test(row.destination) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || row.guide || row.eachWay)continue
+      if(row.returnDate && (row.returnDate<=row.date || !/^\d{4}-\d{2}-\d{2}$/.test(row.returnDate)))continue
+      try {
+        const url=new URL(row.url)
+        if(url.protocol!=='https:' || url.hostname!==host || url.username || url.password)continue
+      }catch{continue}
+      const fare={...row,fetched:feed.fetched,airlinePublished:true,cash:row.points>0?null:row.cash}
+      if(publishedOffer(fare,now))offers.push(fare)
+    }
+  }
+  return offers
+}
+
 export function cheapestCash(fares, total=o=>o.cash) {
   let cheapest=null
   for(const fare of fares){
@@ -66,16 +94,18 @@ export function loadInventory(input, searches={}) {
   const now=Date.now()/1000
   const providerFlights=Object.values(searches).filter(freshSearch)
     .flatMap(f=>[...f.value.rows,...f.value.cash]).filter(row=>verifiedFlight(row,now))
-  const rows=[...providerFlights,...(rooms?.value.rows||[])]
+  const published=airlineOffers(input,now)
+  const rows=[...providerFlights,...published,...(rooms?.value.rows||[])]
   for (const row of rows) {
     if (row.date<start) continue
     const fx = row.currency==='GBP' ? 1 : rates?.value.rates[row.currency]
     const priced = {...row, cash:fx && row.cash!=null ? row.cash/fx : null, fees:fx && row.fees!=null ? row.fees/fx : null}
     if(row.kind!=='hotel'){
-      for (const c of [row.origin,row.destination]) places[c] ||= aliases[c] || {name:c}
+      places[row.origin] ||= aliases[row.origin] || {name:row.originCity||row.origin}
+      places[row.destination] ||= aliases[row.destination] || {name:row.city||row.destination}
       if(!row.points && row.cash) {
         if(priced.cash){
-          cashFares.push(priced)
+          if(!row.airlinePublished)cashFares.push(priced)
           const id=keyFor(row)+'|cash'
           if(!cashRoutes.has(id))cashRoutes.set(id,{...row,id,cashOnly:true,options:[]})
           cashRoutes.get(id).options.push(priced)
@@ -91,7 +121,8 @@ export function loadInventory(input, searches={}) {
     if (!routes.has(key)) routes.set(key,{...row,options:[]})
     routes.get(key).options.push(priced)
   }
-  return {routes:[...routes].map(([id,r])=>({...r,id})), cashRoutes:[...cashRoutes.values()], hotels, places, cashFares}
+  return {routes:[...routes].map(([id,r])=>({...r,id})), cashRoutes:[...cashRoutes.values()], hotels, places, cashFares,
+    advertisedCount:published.length}
 }
 
 function combineLegs(out,back) {
@@ -131,7 +162,7 @@ export function optionsForDates(routes,departures,returnDate) {
     for(const o of r.options){
       if(!wanted.has(o.date) || (returnDate && o.date>=returnDate))continue
       if(!returnDate || o.returnDate===returnDate)options.push(o)
-      else if(!r.cashOnly && !o.returnDate){
+      else if(!r.cashOnly && !o.returnDate && !o.airlinePublished){
         for(const back of inbound.get(key(r.origin,r.destination,r,o.cabin))||[]){
           options.push(combineLegs(o,back))
         }
@@ -151,10 +182,12 @@ export function filterRoutes(inventory,filters,plan=null,sort='') {
   const availableCash=inventory.cashRoutes||[]
   // Cash-only browsing shows one source per airport pair, dates and cabin.
   const cashWinners=new Map()
-  const itinerary=o=>JSON.stringify([o.origin,o.destination,o.date,o.returnDate||'',o.cabin])
+  const itinerary=o=>JSON.stringify([o.origin,o.destination,o.date,o.returnDate||'',o.cabin,o.travellers||1,o.airlinePublished===true])
+  const canDisplay=o=>verifiedFlight(o,now) || (!filters.verifiedOnly && publishedOffer(o,now))
   if(payment!=='points'){
     for(const r of availableCash){
       for(const o of r.options){
+        if(!canDisplay(o))continue
         const key=itinerary(o)
         cashWinners.set(key,cheapestCash([cashWinners.get(key),o].filter(Boolean)))
       }
@@ -168,7 +201,7 @@ export function filterRoutes(inventory,filters,plan=null,sort='') {
     if (!r.cashOnly && ((program && program!==r.program) ||
         (wallet==='avios' && !p?.avios) || (wallet==='amex' && !p?.direct && !p?.avios))) continue
     const options=onDates(r).filter(o=>{
-      if (!verifiedFlight(o,now)) return false
+      if (!canDisplay(o)) return false
       if ((from && o.date<from) || (until && o.date>until)) return false
       if ((trip && (trip==='return')!==!!o.returnDate) || (cabin && o.cabin!==cabin)) return false
       if (r.cashOnly) return true

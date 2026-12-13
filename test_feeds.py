@@ -126,7 +126,7 @@ class LocalTests(TestCase):
             with patch("feeds.time.time", return_value=now), patch.object(provider.pool, "submit", Mock()):
                 self.assertEqual(provider.snapshot()["pending"], ["bonuses"])
             with patch("feeds.time.time", return_value=now + 61), patch.object(provider.pool, "submit", Mock()):
-                expected = ["bonuses","calendar"]
+                expected = sorted(["bonuses","calendar",*feeds.SOURCES])
                 self.assertEqual(provider.snapshot(force=True)["pending"],expected)
 
     def test_csv(self):

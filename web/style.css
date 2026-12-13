@@ -29,6 +29,9 @@ nav a[aria-current],nav a:hover,.text,.bare:hover{color:var(--blue)}
 nav a[aria-current]:after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:3px;background:var(--blue);border-radius:3px 3px 0 0}
 #indicator{background:#e5edff;color:var(--blue);font-size:11px;padding:3px 6px;border-radius:9px}
 .actions,.options{gap:12px}
+.verified-filter{display:inline-flex;align-items:center;gap:5px;font-size:13px;white-space:nowrap}
+.verified-filter input{margin:0;accent-color:var(--blue)}
+.browse-note{margin:0 0 12px;font-size:13px;color:var(--muted)}
 .outline,.bare,.primary{padding:11px 16px;min-height:42px}
 .outline,.sort,.toggle{background:white;border:1px solid #d9e2ef;box-shadow:0 1px 2px #22375505}
 .outline:hover,select:hover{border-color:#aabfe8}

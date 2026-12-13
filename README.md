@@ -17,11 +17,11 @@ The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the termin
 - `py app.py --offline` uses local reference data and any unexpired results already in the browser tab.
 - `py app.py --port 8766` selects another port if 8765 is busy. Browser data is separate on each port.
 
-## Verified flight listings
+## Flight listings
 
-Flights displays results from your latest provider search. A listing needs future travel dates, flight numbers, a real provider price, and a check within the last 30 minutes. Cash returns require flight numbers in both directions. Rewards require enough seats for the party. Prices and seats can change at the seller.
+Flights displays current, dated cash and reward offers from airline websites and your latest provider search. Cards sourced from airlines show **Airline-published offer** and link to the original offer. They show a published price, with live availability checked on the airline’s site.
 
-Airline advertisements, route-only calendars, guide prices, personal quotes and local CSV entries do not qualify. Without configured flight providers or qualifying results, the list is empty.
+Select **Live verified only** to require flight numbers, a provider price, and a check within the last 30 minutes. Verified cash returns include flight numbers in both directions, and verified rewards require enough seats for the party. Compare and Best value use this verification standard. Route-only calendars, guide prices, personal quotes and local CSV entries do not feed flight listings.
 
 On **Flights**, use **Search by date** to open Compare. After a search, filter the results by destination, departure dates, cabin, trip type or payment type. Use the points budget or programme filters for rewards. The sort menu includes cash price, points cost and cash paid including award fees.
 
@@ -80,7 +80,7 @@ The bookmark icon saves a route to **Saved**. Click it again to remove it. A tem
 
 ## Refresh and privacy
 
-The local page checks for data changes every minute. Reload preserves your search and still-current results in the same browser tab. Verified results expire after 30 minutes or sooner if the provider's observation was already older. Reloads and periodic checks do not submit paid searches. Select **Compare** or **Check trip** for a new check. API keys stay on the server, while balances and alert settings stay in your browser.
+The local page checks for data changes every minute. Airline offers refresh every ten minutes and are displayed for up to 30 minutes after a successful download. Reload preserves your search and still-current results in the same browser tab. Verified results expire after 30 minutes or sooner if the provider's observation was already older. Reloads and periodic checks do not submit paid searches. Select **Compare** or **Check trip** for a new check. API keys stay on the server, while balances and alert settings stay in your browser.
 
 Reference data supports airport search, exchange rates and transfer alerts. The RewardFlights calendar supplies airport names and aliases. It does not provide listed flights.
 

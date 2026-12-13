@@ -17,6 +17,12 @@ class Quiet(Handler):
 
 
 def check_empty_production(page, url):
+    def without_live_feed(route):
+        data=route.fetch().json()
+        data["feeds"]={key:value for key,value in data["feeds"].items() if key not in data["publishers"]}
+        route.fulfill(json=data)
+
+    page.route("**/api/data",without_live_feed)
     page.add_init_script("""(() => {
       localStorage.setItem('pointpilot-v1', JSON.stringify({
         quotes:[{kind:'flight', title:'Unverified personal quote'}],
@@ -33,11 +39,41 @@ def check_empty_production(page, url):
     })()""")
     page.goto(url, wait_until="networkidle")
     expect(page.locator(".card")).to_have_count(0)
-    expect(page.get_by_role("heading", name="No verified flights")).to_be_visible()
+    expect(page.get_by_role("heading", name="No current flight offers")).to_be_visible()
     for tab in ("compare", "value", "saved"):
         page.click(f'nav a[href="#{tab}"]')
         expect(page.locator(".card,.deal,.matchup")).to_have_count(0)
-    assert page.request.get(url + "/api/data").json()["publishers"] == {}
+    page.close()
+
+
+def check_airline_offers(page, url):
+    now=int(time())
+    fare=dict(origin="LHR",destination="JFK",date=(date.today()+timedelta(days=12)).isoformat(),
+              cabin="Economy",currency="GBP",cash=499,provider="Fixture airline",name="Fixture airline",
+              url="https://airline.example/offers")
+
+    def published_feed(route):
+        data=route.fetch().json()
+        data.update(offline=False,pending=[],publishers={"fixture":{"url":fare["url"],"name":fare["provider"]}})
+        data["feeds"]["fixture"]=dict(fetched=now,value={"rows":[],"cash":[fare,dict(fare,cash=1,url="https://other.example/offers"),
+                                                                         dict(fare,cash=2,eachWay=True)]})
+        route.fulfill(json=data)
+
+    page.route("**/api/data",published_feed)
+    page.goto(url,wait_until="networkidle")
+    expect(page.locator(".card")).to_have_count(1)
+    expect(page.locator(".card")).to_contain_text("Airline-published offer")
+    expect(page.locator(".card .cost")).to_contain_text("499")
+    expect(page.locator(".card .booking a")).to_have_attribute("href",fare["url"])
+    page.locator('.card [data-act="detail"]').click()
+    expect(page.locator("#daily")).to_contain_text("Airline-published offer")
+    page.click('[data-act="close"]')
+    page.check("#verifiedOnly")
+    expect(page.locator(".card")).to_have_count(0)
+    page.reload(wait_until="networkidle")
+    expect(page.locator("#verifiedOnly")).to_be_checked()
+    page.uncheck("#verifiedOnly")
+    expect(page.locator(".card")).to_have_count(1)
     page.close()
 
 
@@ -63,7 +99,7 @@ def check_verified_workflow(page, url):
 
     def feeds(route):
         data = route.fetch().json()
-        data.update(offline=False,searchSeats=True,searchCash=["Skyscanner"],pending=[])
+        data.update(offline=False,searchSeats=True,searchCash=["Skyscanner"],pending=[],publishers={})
         route.fulfill(json=data)
 
     def comparison(route):
@@ -135,6 +171,7 @@ if __name__ == "__main__":
         try:
             url=f"http://127.0.0.1:{server.server_port}/"
             check_empty_production(browser.new_page(),url)
+            check_airline_offers(browser.new_page(),url)
             check_verified_workflow(browser.new_page(),url)
             print("Verified-only flight listings, prices, alerts, mobile and reload checks passed")
         finally:

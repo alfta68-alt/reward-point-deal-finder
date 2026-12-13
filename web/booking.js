@@ -58,6 +58,10 @@ export function flightLinks(o,cash=false){
     if(url && !links.some(l=>l.url===url))links.push({url,label})
   }
   const source=secureUrl(o.url)
+  if(o.airlinePublished){
+    add(source,'View airline offer')
+    return links
+  }
   const inbound=secureUrl(o.backUrl)
   const supplied=o.provider==='Local CSV' || o.provider==='Your quote'
   const programme=byId[o.program]
