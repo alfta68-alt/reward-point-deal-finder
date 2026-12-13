@@ -87,7 +87,7 @@ export function compareTrips(inventory,query,transfers,values={},manual={},quote
     g.priority=Number(g.awards.length>0)*4 + Number(g.reference!=null)*2 + Number(g.awards.length>1)
   }
   const metric=query.rank==='amex'?'perAmex':'pp'
-  return [...groups.values()].filter(g=>!plan || g.awards.length).sort((a,b)=>
+  return [...groups.values()].filter(g=>!plan || g.awards.length || g.cash.length).sort((a,b)=>
     (b.best?.[metric]?.[0]??0)-(a.best?.[metric]?.[0]??0)||b.priority-a.priority||a.destination.localeCompare(b.destination))
 }
 

@@ -32,6 +32,10 @@ The app opens at [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the termin
 
 ## Flights
 
+Use the payment menu above the results to choose **Cash or points**, **Cash only** or **Points only**. Cash fares show the GBP price and whether it covers one way, a return, or each way. **Lowest cash fare** puts complete cash prices before advertised each-way prices. Route, date, cabin and trip-type filters apply to both. Points limits and balances apply to reward fares.
+
+Cash fares in Flights come from the public airline feeds. Use **Compare** for an exact route and dates, with optional Google Flights results if you have configured SerpApi. Click **View fares** to open the airline’s listing. Prices reflect the latest available snapshot. Check the current price and included baggage on the airline’s site.
+
 1. Enter a city, country, or three-letter code in **From** or **To**. For example, use `Japan`, `Tokyo` or `HND`. When the feed groups airports, an airport search can return its wider metro area. The two-arrow button reverses a search.
 2. Open **Travel dates** and choose **Date range** or **Specific dates**. Choose **Any dates** to browse all departures. **Cabin** restricts the dates and prices displayed.
 3. **Filters** adds programme, one-way or return, points currency and a price in the booking programme’s units. Choose **Up to** for a ceiling or **Exactly** for a fixed award price. A ceiling includes the lowest band of a guide. Exact matches require a quoted price. Entering an amount hides unpriced options. **Clear** resets the flight filters. The points budget has its own **Turn off** control.

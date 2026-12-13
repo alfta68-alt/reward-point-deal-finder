@@ -52,7 +52,15 @@ def verify_prices(page):
         const scoped=wallet=>compareTrips(inv,query,transfers,{}, {}, [],makePlanner(wallet,transfers))
         const funded=scoped(w)[0]
         check(funded.awards.length===2 && funded.best.points===27500 && funded.best.fees===100,'paired')
-        check(scoped({...w,amex:3000}).length===0,'whole return')
+        const cashOnly=scoped({...w,amex:3000})[0]
+        check(cashOnly.cash.length===3 && !cashOnly.awards.length,'budget applies to awards only')
+        const cashRoute={...out,cashOnly:true,options:[{...fare,cash:10,eachWay:true},fare]}
+        const pricedInventory={...inv,cashRoutes:[cashRoute]}
+        const cashResults=filterRoutes(pricedInventory,
+            {payment:'cash',departures:[date],returnDate:back,limit:1},()=>false)
+        check(cashResults.length===1 && cashResults[0].cheapest.cash===500,'cash total and budget')
+        check(!filterRoutes(pricedInventory,{payment:'cash',departures:[date],returnDate:date}).length,
+            'cash requires a matching return date')
         const exact=limit=>filterRoutes(inv,{origin:'LHR',exact:'yes',limit})
         check(exact(15000).length===1 && !exact(14000).length && !exact(17000).length,'exact price')
         const later=asDate(Date.parse(date)+2*day)
@@ -201,6 +209,15 @@ def exercise(page, url):
     assert page.locator(".card").count() > 0, "Download a calendar with py app.py first"
     print("Routes", page.locator(".count").inner_text())
     verify_booking_links(page)
+    page.select_option('#payment', 'cash')
+    page.select_option('#sort', 'cash')
+    expect(page.locator('.card .cost strong').first).to_contain_text('£')
+    expect(page.locator('.card .booking a').first).to_contain_text('View fares')
+    page.locator('.card [data-act="detail"]').first.click()
+    expect(page.locator('#daily .booking a').first).to_be_visible()
+    expect(page.locator('#daily [data-act="price"]')).to_have_count(0)
+    page.click('[data-act="close"]')
+    page.select_option('#payment', 'points')
     verify_dates(page)
     page.fill("#destination", "JFK")
     assert page.locator(".card").count()
@@ -297,6 +314,7 @@ def exercise(page, url):
     page.reload(wait_until='networkidle')
     expect(page.locator('#budgetForm [name="maxAvios"]')).to_have_value('20000')
     page.fill('#destination','JFK')
+    page.select_option('#payment','points')
     expect(page.locator('.card .funding').first).to_contain_text('20,000 Avios + 7,500 Amex')
     page.locator('[data-act="detail"]').first.click()
     expect(page.locator('#daily')).to_contain_text('Transfer 7,500 Amex')
@@ -323,6 +341,7 @@ def exercise(page, url):
     page.click('#budget [data-act="clearBudget"]')
     page.click('.heading [data-act="reset"]')
     page.screenshot(path=str(CACHE / "phone.png"))
+    page.select_option('#payment','points')
     page.click('[data-act="filters"]')
     page.select_option('[name="program"]','BA')
     page.select_option('[name="exact"]','yes')

@@ -42,7 +42,7 @@ function persist(){
   try {localStorage.setItem(pref,JSON.stringify(saved))} catch {toast('Browser storage unavailable. Changes are temporary.')}
 }
 let input, inventory={routes:[],places:{},hotels:[]}, bonus=[], visible=[], page=12, tab='flights'
-let filters={}, sort='popular', layout='grid', valueType='', amount=10000, wallet='amex', category=''
+let filters={payment:'both'}, sort='popular', layout='grid', valueType='', amount=10000, wallet='amex', category=''
 let busy=false, offlineError=false, modalRoute, month, selectedDate
 const city=code=>inventory.places[code]?.name || code
 const country=code=>inventory.places[code]?.country || ''
@@ -62,7 +62,7 @@ function dateLabel(f,full=false){
   if(f.until)return 'Until '+when(f.until,full)
   return full?'':'Any dates'
 }
-const watchName=f=>[f.origin||'Anywhere','→',f.destination||'Anywhere',f.cabin,f.program&&name(f.program),dateLabel(f,true),f.limit&&(f.exact?'= ':'≤ ')+num(f.limit)+' pts',f.wallet,f.trip,f.budget&&'· My points budget'].filter(Boolean).join(' ')
+const watchName=f=>[f.origin||'Anywhere','→',f.destination||'Anywhere',f.cabin,f.payment==='cash'?'Cash only':f.payment==='both'?'Cash or points':'',f.program&&name(f.program),dateLabel(f,true),f.limit&&(f.exact?'= ':'≤ ')+num(f.limit)+' pts',f.wallet,f.trip,f.budget&&'· My points budget'].filter(Boolean).join(' ')
 const rates=()=>conversions('amex',10000,bonus,saved.values)
 let plan=makePlanner(saved,rates())
 const modes=[['mix','Mix · Avios first'],['amexFirst','Mix · Amex first'],['both','Require Amex + Avios'],['amexOnly','Amex only'],['aviosOnly','Avios only']]
@@ -154,7 +154,7 @@ async function refresh(force=false){
 function render(){
   const views={
     compare:['Compare flights','See the cash fares and reward options for the same dates, route and cabin.'],
-    flights:['Explore reward flights','Browse available routes with Amex Membership Rewards, Avios and more.'],
+    flights:['Find flights','Browse cash fares and reward flights with Amex Membership Rewards, Avios and more.'],
     value:['Best value per point','Compare cash savings in pence per point, after known fees.'],
     alerts:['Alerts & transfers','Find transfer bonuses and keep an eye on the routes you want.'],
     saved:['Saved routes','Your bookmarked routes, with their latest reported cabin availability.']
@@ -338,7 +338,7 @@ function compareGroup(g,i){
         ${funding(o.program,o)}
         ${o.equivalent!=null||o.net!=null?`<p class="matchdetail">${o.net!=null?'Cash saved after fees '+gbp(o.net):''}
           ${o.equivalent!=null?(o.net!=null?' · ':'')+'Cost using My points values '+gbp(o.equivalent)+(o.peak?' at peak':''):''}</p>`:''}
-      </div>`).join('')}`:'<p class="matchfoot">No reward availability reported for this trip.</p>'}
+      </div>`).join('')}`:`<p class="matchfoot">${saved.budget?'No reward fares fit your points budget for this trip.':'No reward availability reported for this trip.'}</p>`}
     ${g.awards.some(o=>o.guide)?`<p class="matchfoot">BA guide prices are estimates. ${trip.back?'Returns double the London one-way bands. ':''}Check the exact price before transferring points.</p>`:''}
   </section>`
 }
@@ -353,7 +353,7 @@ $('results').addEventListener('submit',e=>{
 
 function renderFlights(){
   const isSaved=tab==='saved'
-  const f=isSaved?{}:filters
+  const f=isSaved?{payment:'both'}:filters
   const order=r=>{
     const code=pictureCode(r)
     if(r.origin==='LHR' && r.program==='virginatlantic' && code==='LAX') return 1.5
@@ -366,13 +366,25 @@ function renderFlights(){
     const alpha=city(a.destination).localeCompare(city(b.destination))
     if (sort==='name') return alpha
     if (sort==='availability') return b.days.length-a.days.length || alpha
+    if (sort==='cash') return Number(!a.cashOnly)-Number(!b.cashOnly) ||
+      Number(!!a.cheapest.eachWay)-Number(!!b.cheapest.eachWay) ||
+      (a.cheapest.cash||Infinity)-(b.cheapest.cash||Infinity) || alpha
     if (sort==='cost') return (a.cheapest.points||Infinity)-(b.cheapest.points||Infinity) || alpha
     if (sort==='soon') return a.days[0].localeCompare(b.days[0]) || alpha
     const x=order(a),y=order(b)
     return (x===-1?999:x)-(y===-1?999:y) || b.days.length-a.days.length || alpha
   })
+  if(!isSaved && f.payment==='both' && sort==='popular'){
+    const cash=visible.filter(r=>r.cashOnly)
+    const awards=visible.filter(r=>!r.cashOnly)
+    visible=[]
+    for(let i=0;i<awards.length || i<cash.length*2;i+=2){
+      visible.push(...awards.slice(i,i+2))
+      if(cash[i/2])visible.push(cash[i/2])
+    }
+  }
   const n=visible.length
-  const active=Object.values(f).some(Boolean)
+  const active=!isSaved && Object.entries(f).some(([key,value])=>key!=='payment' && value)
   const extra=['program','limit','wallet','trip'].filter(k=>f[k]).length
   $('filterCount').textContent=extra||''
   $('dates').textContent=dateLabel(filters)
@@ -382,12 +394,14 @@ function renderFlights(){
     <div class="heading"><h2>${isSaved?'Saved routes':'Available routes'}</h2><span class="count">${num(n)}</span>
     ${active?button('reset','Clear','','text'):''}</div>
     <div class="options">${!isSaved?button('watch','Track search','bell','outline track'):''}
-    <label class="sort">${icon('sort',16)}<select aria-label="Sort routes" id="sort">${[['popular','Featured'],['soon','Soonest'],['cost','Lowest points'],['availability','Most dates'],['name','Destination A–Z']].map(([k,v])=>opt(k,v,sort)).join('')}</select></label>
+    ${!isSaved?`<select id="payment" aria-label="Payment type">${[['both','Cash or points'],['cash','Cash only'],['points','Points only']].map(([k,v])=>opt(k,v,f.payment)).join('')}</select>`:''}
+    <label class="sort">${icon('sort',16)}<select aria-label="Sort routes" id="sort">${[['popular','Featured'],['soon','Soonest'],...(f.payment!=='cash'?[['cost','Lowest points']]:[]),...(f.payment!=='points'?[['cash','Lowest cash fare']]:[]),['availability','Most dates'],['name','Destination A–Z']].map(([k,v])=>opt(k,v,sort)).join('')}</select></label>
     <div class="toggle">${['grid','list'].map(k=>button(k,k+' view',k,'only '+(layout===k?'chosen':''))).join('')}</div></div>
     </div>${unavailable.map(id=>`<div class="notice">${esc(id.split('|').slice(0,3).join(' · '))} · No recent availability ${button('save','Remove','','text',id)}</div>`).join('')}`
   if (!n) {
     $('results').innerHTML=input?.pending.length&&!inventory.routes.length?empty('Checking feeds…','The calendar will appear here automatically.'):
       isSaved?empty('No available saved routes','Use the bookmark on any route to save it here.',button('home','Explore flights','plane','primary')):
+      f.payment==='cash'?empty('No matching cash fares','Try other dates or routes, refresh the airline feeds, or check an exact itinerary in Compare.','<a href="#compare">Open Compare</a>'):
       saved.budget?empty('No priced routes fit this budget','Adjust your points or filters. Unpriced routes are hidden.',button('clearBudget','Turn off budget','','primary')):
       active?empty('No matching routes','Try a wider date range or a different cabin.',button('reset','Clear filters','','primary')):
       empty('No flight calendar loaded','Reconnect to refresh the public feed or load a local CSV.',button('refresh','Refresh','refresh','primary'))
@@ -403,6 +417,7 @@ function photo(r){
    ${button('save',stored(r.id)?'Remove bookmark':'Save route','bookmark','only mark '+(stored(r.id)?'on':''),r.id)}</div>`
 }
 function cost(r,o){
+  if(r.cashOnly)return `<small>${o.eachWay?'Each way from':o.returnDate?'Return from':'One way from'} </small><strong>${gbp(o.cash)}</strong>`
   if (!o.points) return 'Check programme'
   return `<small>${o.guide?(o.returnDate?'Return guide from':'Guide from'):o.returnDate?'Return from':'From'} </small><strong>${num(o.points)}</strong> ${units(r.program)}${o.fees!=null?' <small>+ '+gbp(o.fees)+'</small>':''}`
 }
@@ -414,11 +429,11 @@ function card(r){
     ${photo(r)}
     <div class="body">
       <div class="line"><h3>${esc(city(r.destination))}</h3><span class="quiet">${esc(country(r.destination))}</span></div>
-      <div class="origin">From ${esc(city(r.origin))} <span>·</span> ${esc(r.name)}</div>
+      <div class="origin">From ${esc(city(r.origin))} <span>·</span> ${esc(r.name)}${r.cashOnly?' · Cash fare':''}</div>
       <div class="chips">${r.cabins.map(c=>`<span class="chip c${CABINS.indexOf(c)}">${esc(c)}</span>`).join('')}</div>
       <div class="availability">${icon('date',16)} ${dates}<i></i>${specific&&filters.returnDate?'Back '+when(filters.returnDate):num(r.days.length)+' date'+(r.days.length===1?'':'s')}</div>
       ${funding(r.program,r.cheapest,true)}
-      ${booking(r.cheapest,r,false,true)}
+      ${booking(r.cheapest,r,r.cashOnly,true)}
     </div>
     <div class="cost"><span>${cost(r,r.cheapest)}</span>
     <button type="button" aria-label="View ${esc(routeName(r))} dates" data-act="detail" data-id="${esc(r.id)}">${icon('arrow',21)}</button></div>
@@ -527,11 +542,11 @@ function calendar(){
       return `<div class="dayrow">
       <div><b>${esc(o.cabin)}</b>
       ${o.returnDate?'<p>Returning '+when(o.returnDate,true)+(o.combined?' · Two singles':'')+'</p>':''}
-      <p>${o.points?num(o.points)+(o.peak?'–'+num(o.peak):'')+' '+units(r.program)+(o.fees!=null?' + '+gbp(o.fees):' · fees unknown'):'Price unavailable'}${o.guide?' · guide':''}</p>
+      <p>${r.cashOnly?gbp(o.cash)+(o.eachWay?' each way':' · Cash fare'):o.points?num(o.points)+(o.peak?'–'+num(o.peak):'')+' '+units(r.program)+(o.fees!=null?' + '+gbp(o.fees):' · fees unknown'):'Price unavailable'}${o.guide?' · guide':''}</p>
       ${o.operator||o.seats||o.checked?`<p>${esc([o.operator,o.seats?o.seats+' seats':'',o.checked?'Checked '+when(o.checked,true):''].filter(Boolean).join(' · '))}</p>`:''}
       ${funding(r.program,o)||(need?`<p>${o.guide?'From ':''}${num(need)} Amex pts${canPay?' · Within budget at this price':''}</p>`:'')}
-      ${booking(o,r)}
-      </div><div class="dayactions">${button('trip','Compare flights','swap','text',i)}${button('price','Add quote','plus','text',i)}</div></div>`
+      ${booking(o,r,r.cashOnly)}
+      </div><div class="dayactions">${button('trip','Compare flights','swap','text',i)}${r.cashOnly?'':button('price','Add quote','plus','text',i)}</div></div>`
     }).join('')}
     ${hasGuide?`<p>${link(CHART,'Peak and off-peak estimates')} · ${opts.some(o=>o.combined&&o.guide)?'Returns double the London one-way guide. ':''}Verify the actual award price before comparing.</p>`:''}`
 }
@@ -711,7 +726,8 @@ function watch(f){
   toast('Search added to Alerts')
 }
 function useFilters(f){
-  filters={...f}
+  filters={payment:'both',...f}
+  if ((filters.payment==='cash' && sort==='cost') || (filters.payment==='points' && sort==='cash')) sort='popular'
   for (const k of ['origin','destination','cabin']) $(k).value=filters[k]||''
   page=12
   if(tab!=='flights') location.hash='flights'
@@ -806,13 +822,14 @@ function act(action,id){
     case 'watch':watch(filters);break
     case 'routeWatch':
       close()
-      watch({origin:modalRoute.origin,destination:modalRoute.destination,program:modalRoute.program})
+      watch({origin:modalRoute.origin,destination:modalRoute.destination,
+        ...(modalRoute.cashOnly?{payment:'cash'}:{program:modalRoute.program})})
       break
     case 'deleteWatch':saved.watches.splice(+id,1);persist();updateAlerts();render();break
     case 'openWatch':{
       const {budget,...query}=saved.watches[+id]
       if(!!budget!==saved.budget)setBudget(!!budget)
-      useFilters(query)
+      useFilters({payment:'points',...query})
       break
     }
     case 'detail':detail(visible.find(r=>r.id===id));break
@@ -853,6 +870,7 @@ document.addEventListener('change',({target:t})=>{
   switch(t.id){
     case 'cabin':filters.cabin=t.value;page=12;renderFlights();break
     case 'sort':sort=t.value;page=12;renderFlights();break
+    case 'payment':useFilters({...filters,payment:t.value});$('payment')?.focus();break
     case 'month':changeMonth(t.value);break
     case 'type':valueType=t.value;page=12;renderValue();break
     case 'wallet':wallet=t.value;amount=saved[wallet]||10000;category='';renderAlerts();break

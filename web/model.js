@@ -22,7 +22,7 @@ export function loadInventory(input, searches={}) {
   const {calendar, rates, seats, rooms} = input.feeds
   const cal = calendar?.value
   const places = {...cal?.places}
-  const routes = new Map(), hotels = [], cashFares=[]
+  const routes = new Map(), cashRoutes=new Map(), hotels = [], cashFares=[]
   const start = today()
   if (cal) {
     const epoch = Date.parse(cal.epoch)
@@ -72,7 +72,12 @@ export function loadInventory(input, searches={}) {
     if(row.kind!=='hotel'){
       for (const c of [row.origin,row.destination]) places[c] ||= aliases[c] || {name:cities[c]||c}
       if(!row.points && row.cash) {
-        if(priced.cash) cashFares.push(priced)
+        if(priced.cash){
+          cashFares.push(priced)
+          const id=keyFor(row)+'|cash'
+          if(!cashRoutes.has(id))cashRoutes.set(id,{...row,id,cashOnly:true,options:[]})
+          cashRoutes.get(id).options.push(priced)
+        }
         continue
       }
     }
@@ -90,7 +95,7 @@ export function loadInventory(input, searches={}) {
     if (!routes.has(key)) routes.set(key,{...row,options:[]})
     routes.get(key).options.push(priced)
   }
-  return {routes:[...routes].map(([id,r])=>({...r,id})), hotels, places, cashFares}
+  return {routes:[...routes].map(([id,r])=>({...r,id})), cashRoutes:[...cashRoutes.values()], hotels, places, cashFares}
 }
 
 function combineLegs(out,back,provider) {
@@ -128,7 +133,7 @@ export function optionsForDates(routes,departures,returnDate) {
     for(const o of r.options){
       if(!wanted.has(o.date) || (returnDate && o.date>=returnDate))continue
       if(!returnDate || o.returnDate===returnDate)options.push(o)
-      else if(!o.returnDate){
+      else if(!r.cashOnly && !o.returnDate){
         for(const back of inbound.get(key(r.origin,r.destination,r,o.cabin))||[]){
           options.push(combineLegs(o,back,r.provider))
         }
@@ -139,23 +144,31 @@ export function optionsForDates(routes,departures,returnDate) {
 }
 
 export function filterRoutes(inventory,filters,plan=null) {
-  const {origin,destination,from,until,cabin,program,limit,wallet,trip} = filters
+  const {origin,destination,from,until,cabin,program,limit,wallet,trip,payment='points'} = filters
   const {places} = inventory
   const departs=matcher(origin,places), arrives=matcher(destination,places)
   const onDates=optionsForDates(inventory.routes,filters.departures,filters.returnDate)
   const result=[]
-  for (const r of inventory.routes) {
-    if (!departs(r.origin) || !arrives(r.destination) || (program && program!==r.program)) continue
+  const cashRoutes=inventory.cashRoutes||[]
+  const routes=payment==='cash'?cashRoutes:payment==='both'?[...inventory.routes,...cashRoutes]:inventory.routes
+  for (const r of routes) {
+    if (!departs(r.origin) || !arrives(r.destination)) continue
     const p=byId[r.program]
-    if (wallet==='avios' && !p?.avios || wallet==='amex' && !p?.direct && !p?.avios) continue
-    const options=onDates(r).filter(o=>(!from || o.date>=from) && (!until || o.date<=until) &&
-      (!trip || (trip==='return')===!!o.returnDate) &&
-      (!cabin || o.cabin===cabin) &&
-      (!limit || (filters.exact ? !o.guide && o.points===+limit : o.points && o.points<=+limit)) &&
-      (!plan || plan(r.program,o.points)))
+    if (!r.cashOnly && ((program && program!==r.program) ||
+        (wallet==='avios' && !p?.avios) || (wallet==='amex' && !p?.direct && !p?.avios))) continue
+    const options=onDates(r).filter(o=>{
+      if ((from && o.date<from) || (until && o.date>until)) return false
+      if ((trip && (trip==='return')!==!!o.returnDate) || (cabin && o.cabin!==cabin)) return false
+      if (r.cashOnly) return true
+      if (limit && (!o.points || (filters.exact ? o.guide || o.points!==+limit : o.points>+limit))) return false
+      return !plan || plan(r.program,o.points)
+    })
     if (!options.length) continue
     const days=[...new Set(options.map(o=>o.date))].sort()
-    const cheapest=options.reduce((best,o)=>!best || o.points && (!best.points || o.points<best.points) ? o : best,null)
+    const cheaper=(a,b)=>r.cashOnly ?
+      (Number(!!a.eachWay)-Number(!!b.eachWay) || a.cash-b.cash)<0 :
+      a.points && (!b.points || a.points<b.points)
+    const cheapest=options.reduce((best,o)=>!best || cheaper(o,best) ? o : best,null)
     result.push({...r,options,days,cheapest,cabins:[...new Set(options.map(o=>o.cabin))].sort((a,b)=>CABINS.indexOf(a)-CABINS.indexOf(b))})
   }
   return result
